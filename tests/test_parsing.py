@@ -89,6 +89,7 @@ def test_os_entry_filtering():
     assert uefi_strategy._is_real_os_entry("Windows 11", "{guid}", "")
     assert uefi_strategy._is_real_os_entry("NixOS 24.11", "{guid}", "")
     assert not uefi_strategy._is_real_os_entry("UEFI OS", "{guid}", "")
+    assert not uefi_strategy._is_real_os_entry("Unknown", "{guid}", "")
     assert not uefi_strategy._is_real_os_entry("ST500LM034-2GH17A 3202", "{guid}", "")
 
     # On Linux the Windows manager entry is the real Windows boot entry.

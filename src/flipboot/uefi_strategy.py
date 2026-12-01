@@ -15,6 +15,7 @@ _SKIP_NAMES = [
     "uefi os",
     "aplicativo de firmware",
     "firmware application",
+    "unknown",
 ]
 
 # Windows may list "Windows Boot Manager" several times in the firmware
