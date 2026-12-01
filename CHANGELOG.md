@@ -34,14 +34,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Comprehensive README with documentation
 - MIT License
 
+### Fixed
+- `--target` no longer crashes because of an uninitialized reboot flag
+- `--list` now lists entries and exits instead of opening the interactive menu
+- Elevation works for frozen executables and pip console scripts
+- English `bcdedit` output (`identifier`) is parsed as well as Portuguese (`identificador`)
+- `efibootmgr` labels no longer include the device path
+- Linux keeps the `Windows Boot Manager` entry visible so Windows can be selected
+- Legacy BIOS systems now list GRUB/BCD entries instead of exiting with no entries
+- Windows UEFI/Legacy detection uses `GetFirmwareType` and `winload` paths
+- Integrity status is reported consistently after a modification warning
+- Python 3.8/3.9 compatibility for type annotations
+- `requirements.txt` no longer contains an invalid `python>=3.8` requirement
+- CI release job has write permissions and unique per-platform asset names
+
 ### Known Issues
-- Legacy BIOS on Windows requires manual setup (EasyBCD)
+- Legacy BIOS on Windows with third-party Linux loaders may still require EasyBCD
 - macOS boot switching requires manual configuration
 - Some non-ASCII characters in boot entry names may display incorrectly
+- Systems using the Boot Loader Specification (BLS) may not expose GRUB entries
 
-### Planned for 0.2.0-alpha
+### Planned for 0.1.1-alpha
 - Improved filtering of boot entries
 - Better error messages and recovery
-- Unit tests
-- CI/CD pipeline
-- PyInstaller binary builds
+- More unit tests for platform-specific parsing
+- CI/CD pipeline improvements
+- Signed release binaries

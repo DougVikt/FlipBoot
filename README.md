@@ -2,13 +2,13 @@
 
 <div align="center">
 
-![FlipBoot Banner](https://img.shields.io/badge/APP__BOOT-v2.0-blue?style=for-the-badge)
+![FlipBoot Banner](https://img.shields.io/badge/FlipBoot-v0.1.0--alpha-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-green?style=for-the-badge)
 ![Python](https://img.shields.io/badge/Python-3.8%2B-yellow?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-orange?style=for-the-badge)
 
-**A beautiful, cross-platform tool that detects whether your PC uses UEFI or Legacy BIOS
-and switches the next boot to any OS (Linux distros, Windows versions, etc.).**
+**A practical, cross-platform tool that detects whether your PC uses UEFI or Legacy BIOS
+and switches the next boot to a Windows or Linux installation.**
 
 [Features](#features) • [Installation](#installation) • [Usage](#usage) • [Screenshots](#screenshots) • [Contributing](#contributing)
 
@@ -24,9 +24,9 @@ FlipBoot is a powerful, user-friendly command-line tool designed to simplify the
 
 - **No more BIOS menus**: Switch OS without restarting into BIOS
 - **One-click operation**: Simple double-click to switch and reboot
-- **Cross-platform**: Works seamlessly on Windows, Linux, and macOS
+- **Cross-platform**: Boot switching on Windows and Linux; detection and guidance on macOS
 - **Smart detection**: Automatically detects UEFI vs Legacy BIOS
-- **Beautiful UI**: Colorful terminal interface with progress indicators
+- **Beautiful UI**: Colorful terminal interface with a numbered OS menu
 - **Safe and secure**: Built-in integrity checks and security features
 
 ---
@@ -35,10 +35,10 @@ FlipBoot is a powerful, user-friendly command-line tool designed to simplify the
 
 ### Core Features
 - **Automatic Boot Mode Detection** - Detects UEFI vs Legacy BIOS automatically
-- **Cross-OS Switching** - Switch between any installed OS (Linux-to-Linux, Windows-to-Windows, etc.)
+- **Cross-OS Switching** - Switch between Windows and Linux installations (Linux-to-Linux, Windows-to-Windows, Linux-to-Windows)
 - **Same or Separate HDDs** - Works regardless of disk layout
-- **One-Click Operation** - Double-click to switch and reboot
-- **Beautiful Terminal UI** - Colorful interface with banners, tables, and progress bars
+- **Numbered Menu** - Choose an OS by typing a single number
+- **Practical Terminal UI** - Clear banners, status lines, and a numbered OS menu
 
 ### UEFI Support
 - **Windows**: Uses `bcdedit` for firmware boot order management
@@ -47,9 +47,13 @@ FlipBoot is a powerful, user-friendly command-line tool designed to simplify the
 - **Auto-tool detection**: Checks and installs missing tools automatically
 
 ### Legacy BIOS Support
-- **Linux**: Uses `grub-set-default` and `update-grub`
-- **Windows**: Provides guided setup with EasyBCD, rEFInd, or grub4dos
+- **Linux**: Lists GRUB menu entries and uses `grub-set-default` (or `grub2-set-default`)
+- **Windows**: Switches between BCD entries; provides guided setup with EasyBCD, rEFInd, or grub4dos
 - **Manual fallback**: Clear instructions for BIOS boot order changes
+
+### macOS Support
+- **Detection**: Detects UEFI firmware and reports the platform status
+- **Guidance**: Automatic boot switching is not supported; use the macOS Startup Manager (hold Option)
 
 ### Security Features
 - **File Integrity Verification** - SHA256 hash checks on every run
@@ -58,14 +62,14 @@ FlipBoot is a powerful, user-friendly command-line tool designed to simplify the
 - **Trusted URL Whitelist** - Downloads verified against known sources
 - **Admin Privilege Verification** - Ensures proper permissions before operations
 - **Security Status Report** - Comprehensive security overview
-- **Safe Auto-Install** - User confirmation before package installation
+- **Auto-Install** - Installs missing tools from official distribution repositories
 
 ### Developer Features
 - **Modular Architecture** - Clean separation of concerns
 - **CLI Interface** - Full command-line support with argparse
 - **Extensible** - Easy to add new strategies or platforms
 - **No Dependencies** - Pure Python standard library
-- **Cross-Platform** - Single codebase for all platforms
+- **Cross-Platform** - Single codebase for Windows, Linux, and macOS
 
 ---
 
@@ -84,7 +88,7 @@ FlipBoot is a powerful, user-friendly command-line tool designed to simplify the
 
 #### Linux
 ```bash
-git clone https://github.com/yourusername/FlipBoot.git
+git clone https://github.com/DougVikt/FlipBoot.git
 cd FlipBoot
 chmod +x run.sh
 ./run.sh
@@ -92,7 +96,7 @@ chmod +x run.sh
 
 #### macOS
 ```bash
-git clone https://github.com/yourusername/FlipBoot.git
+git clone https://github.com/DougVikt/FlipBoot.git
 cd FlipBoot
 chmod +x run.sh
 ./run.sh
@@ -101,11 +105,11 @@ chmod +x run.sh
 ### Manual Installation
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/FlipBoot.git
+git clone https://github.com/DougVikt/FlipBoot.git
 cd FlipBoot
 
 # Run directly with Python
-python main.py --help
+python src/flipboot/main.py --help
 ```
 
 ---
@@ -117,23 +121,23 @@ python main.py --help
 #### Switch to an OS and reboot
 ```bash
 # Switch to Kali Linux
-python main.py --target kali --reboot
+python src/flipboot/main.py --target kali --reboot
 
 # Switch to Ubuntu
-python main.py --target ubuntu -r
+python src/flipboot/main.py --target ubuntu -r
 
 # Switch to Windows 11
-python main.py --target "Windows 11" --windows-to-windows --reboot
+python src/flipboot/main.py --target "Windows 11" --windows-to-windows --reboot
 ```
 
 #### List available boot entries
 ```bash
-python main.py --list
+python src/flipboot/main.py --list
 ```
 
 #### Switch without rebooting
 ```bash
-python main.py --target kali
+python src/flipboot/main.py --target kali
 ```
 
 ### Command Line Options
@@ -151,46 +155,46 @@ python main.py --target kali
 #### Linux to Linux
 ```bash
 # Switch from Ubuntu to Kali (same HDD)
-python main.py --target kali --reboot
+python src/flipboot/main.py --target kali --reboot
 
 # Switch from Kali to Fedora (different HDD)
-python main.py --target fedora --reboot
+python src/flipboot/main.py --target fedora --reboot
 
 # Switch from Debian to Arch
-python main.py --target arch -r
+python src/flipboot/main.py --target arch -r
 ```
 
 #### Windows to Windows
 ```bash
 # Switch from Windows 10 to Windows 11
-python main.py --target "Windows 11" --windows-to-windows --reboot
+python src/flipboot/main.py --target "Windows 11" --windows-to-windows --reboot
 
 # Switch from Windows 11 to Windows 10
-python main.py --target "Windows 10" --windows-to-windows -r
+python src/flipboot/main.py --target "Windows 10" --windows-to-windows -r
 ```
 
 #### Cross-OS Switching
 ```bash
 # From Linux to Windows
-python main.py --target "Windows 11" --reboot
+python src/flipboot/main.py --target "Windows 11" --reboot
 
 # From Windows to Linux
-python main.py --target kali --reboot
+python src/flipboot/main.py --target kali --reboot
 ```
 
 #### Utility Commands
 ```bash
 # List all boot entries
-python main.py --list
+python src/flipboot/main.py --list
 
 # Strict mode (abort on integrity failure)
-python main.py --target kali --strict
+python src/flipboot/main.py --target kali --strict
 
 # Security check
-python security.py --check
+python src/flipboot/security.py --check
 
 # Verify file integrity
-python security.py --verify
+python src/flipboot/security.py --verify
 ```
 
 ---
@@ -207,18 +211,16 @@ python security.py --verify
   |     ___) | |  __/|  __/   | |_) || |_) |  __/  |  _  |       |
   |    |____/  |_|   |_|      |____/ |____/|_|     |_| |_|       |
   |                                                              |
-  |         Cross-OS Boot Switcher v2.0                          |
+  |         Cross-OS Boot Switcher v0.1.0-alpha                  |
   |         UEFI & Legacy BIOS | Windows/Linux/macOS             |
   +==============================================================+
 ```
 
-### Boot Entries Table
+### Boot Entries Menu
 ```
-  # | Name                                     | GUID                                   | Disk
-  --+------------------------------------------+----------------------------------------+------------------
-  1 | kali                                     | {cec69539-abcb-11f1-9416-806e6f6e6963} | HDD1
-  2 | Windows 11                               | {b7962449-e560-11ef-ae92-88606e01e267} | HDD2
-  3 | Ubuntu                                   | {a53deeb4-a61d-11f1-9414-988389c9cef2} | HDD1
+   1. kali                               [{cec69539-abcb-11f1-9416-806e6f6e6963}]  Firmware
+   2. Windows 11                         [{current}]  BCD store
+   3. Ubuntu                             [{a53deeb4-a61d-11f1-9414-988389c9cef2}]  Firmware
 ```
 
 ### Success Output
@@ -234,38 +236,49 @@ python security.py --verify
 
 ```
 FlipBoot/
-├── main.py              # Entry point with CLI and elevation
-├── ui.py                # Terminal UI module (colors, tables, etc.)
-├── detector.py          # UEFI/Legacy detection
-├── security.py          # Integrity checks and security
-├── tool_checker.py      # Tool detection and auto-install
-├── uefi_strategy.py     # UEFI boot switching (bcdedit/efibootmgr)
-├── legacy_strategy.py   # Legacy BIOS boot switching (grub)
-├── run.bat              # Windows launcher
-├── run.sh               # Linux/macOS launcher
-├── README.md            # Documentation
-├── requirements.txt     # No external dependencies
-└── __init__.py          # Package init
+├── src/flipboot/
+│   ├── __init__.py          # Version and package metadata
+│   ├── main.py              # Entry point with CLI and elevation
+│   ├── ui.py                # Terminal UI module (colors, menus, etc.)
+│   ├── detector.py          # UEFI/Legacy detection
+│   ├── security.py          # Integrity checks and security
+│   ├── tool_checker.py      # Tool detection and auto-install
+│   ├── uefi_strategy.py     # UEFI boot switching (bcdedit/efibootmgr)
+│   └── legacy_strategy.py   # Legacy BIOS boot switching (GRUB/BCD)
+├── tests/                   # Regression tests
+├── docs/                    # Build and usage documentation
+├── build.py                 # PyInstaller/Nuitka build script
+├── flipboot_entry.py        # PyInstaller entry point
+├── flipboot.spec            # Optional PyInstaller spec
+├── version_info.txt         # Windows executable metadata
+├── pyproject.toml           # Package configuration
+├── setup.py                 # Legacy setuptools configuration
+├── run.bat                  # Windows launcher
+├── run.sh                   # Linux/macOS launcher
+├── README.md                # Documentation
+├── CHANGELOG.md             # Release history
+├── LICENSE                  # MIT License
+└── requirements.txt         # No external runtime dependencies
 ```
 
 ### Module Descriptions
 
 | Module | Description |
 |--------|-------------|
-| `main.py` | Entry point, CLI parsing, elevation, orchestration |
-| `ui.py` | Terminal UI with colors, banners, tables, progress bars |
-| `detector.py` | Detects UEFI vs Legacy BIOS on all platforms |
-| `security.py` | File integrity, security status, safe downloads |
-| `tool_checker.py` | Detects missing tools, provides install guidance |
-| `uefi_strategy.py` | UEFI boot switching via bcdedit/efibootmgr |
-| `legacy_strategy.py` | Legacy BIOS boot switching via grub/EasyBCD |
+| `src/flipboot/main.py` | Entry point, CLI parsing, elevation, orchestration |
+| `src/flipboot/ui.py` | Terminal UI with colors, banners, and numbered menus |
+| `src/flipboot/detector.py` | Detects UEFI vs Legacy BIOS on all platforms |
+| `src/flipboot/security.py` | File integrity, security status, safe downloads |
+| `src/flipboot/tool_checker.py` | Detects missing tools, provides install guidance |
+| `src/flipboot/uefi_strategy.py` | UEFI boot switching via bcdedit/efibootmgr |
+| `src/flipboot/legacy_strategy.py` | Legacy BIOS boot switching via GRUB/BCD |
 
 ---
 
 ## Requirements
 
 ### System Requirements
-- **OS**: Windows 10/11, Linux (any distro), macOS
+- **OS**: Windows 10/11 and Linux for automatic switching; macOS for detection and guidance
 - **Python**: 3.8 or higher
 - **Privileges**: Administrator (Windows) / Root (Linux/macOS)
 
@@ -278,11 +291,13 @@ FlipBoot/
 - `efibootmgr` (auto-installed if missing)
 
 #### Linux (Legacy BIOS)
-- `grub-set-default` (auto-installed if missing)
-- `update-grub` (auto-installed if missing)
+- `grub-set-default` or `grub2-set-default` (auto-installed if missing)
+- `GRUB_DEFAULT=saved` in `/etc/default/grub`
+- Systems using the Boot Loader Specification (BLS) may not expose GRUB entries
 
 #### Windows (Legacy BIOS)
-- Manual setup required (EasyBCD recommended)
+- `bcdedit` (built-in) for switching between Windows BCD entries
+- EasyBCD or rEFInd for booting Linux from a Windows Legacy boot manager
 
 ---
 
@@ -304,13 +319,13 @@ FlipBoot includes comprehensive security features:
 ### Security Commands
 ```bash
 # Run security check
-python security.py --check
+python src/flipboot/security.py --check
 
 # Verify file integrity
-python security.py --verify
+python src/flipboot/security.py --verify
 
 # Show file hashes
-python security.py --hashes
+python src/flipboot/security.py --hashes
 ```
 
 ---
@@ -341,9 +356,9 @@ python security.py --hashes
 
 ### Getting Help
 ```bash
-python main.py --help
-python security.py --help
-python tool_checker.py --help
+python src/flipboot/main.py --help
+python src/flipboot/security.py --help
+python src/flipboot/tool_checker.py --help
 ```
 
 ---
@@ -360,9 +375,9 @@ Contributions are welcome! Here's how you can help:
 
 ### Development Setup
 ```bash
-git clone https://github.com/yourusername/FlipBoot.git
+git clone https://github.com/DougVikt/FlipBoot.git
 cd FlipBoot
-python main.py --help
+python src/flipboot/main.py --help
 ```
 
 ### Code Style
@@ -403,6 +418,6 @@ If you find this project useful, please consider:
 
 **Made with ❤️ for the multi-boot community**
 
-[⬆ Back to Top](#FlipBoot---cross-platform-cross-os-boot-switcher)
+[⬆ Back to Top](#flipboot---cross-platform-cross-os-boot-switcher)
 
 </div>
