@@ -20,20 +20,29 @@ def detect_boot_mode() -> str:
 
 def _detect_windows() -> str:
     """Detect boot mode on Windows."""
-    # Method 1: Try bcdedit /enum firmware
+    # Method 1: GetFirmwareType (Windows 8+). 1 = BIOS, 2 = UEFI.
+    try:
+        import ctypes
+
+        firmware_type = ctypes.c_int()
+        if ctypes.windll.kernel32.GetFirmwareType(ctypes.byref(firmware_type)):
+            return "uefi" if firmware_type.value == 2 else "legacy"
+    except Exception:
+        pass
+
+    # Method 2: bcdedit /enum firmware only works on UEFI systems.
     try:
         result = subprocess.run(
             ["bcdedit", "/enum", "firmware"],
             capture_output=True, text=True, timeout=15,
         )
-        if result.returncode == 0 or "firmware" in result.stdout.lower() or "fwbootmgr" in result.stdout.lower():
+        output = (result.stdout or "").lower()
+        if "fwbootmgr" in output or "firmware boot manager" in output:
             return "uefi"
-    except FileNotFoundError:
-        pass
     except Exception:
         pass
 
-    # Method 2: Check if EFI system partition exists via diskpart
+    # Method 3: Check for an EFI system partition.
     try:
         result = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
@@ -45,31 +54,19 @@ def _detect_windows() -> str:
     except Exception:
         pass
 
-    # Method 3: Check WMI SystemType
+    # Method 4: Inspect the winload path of the current BCD entry.
     try:
         result = subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
-             "(Get-CimInstance -ClassName Win32_ComputerSystem).SystemType"],
+            ["bcdedit", "/enum", "{current}"],
             capture_output=True, text=True, timeout=15,
         )
-        if result.stdout.strip() == "9":
+        output = (result.stdout or "").lower()
+        if "winload.efi" in output:
             return "uefi"
+        if "winload.exe" in output:
+            return "legacy"
     except Exception:
         pass
-
-    # Method 4: Check environment variable
-    if os.environ.get("firmware_type", "").lower() == "uefi":
-        return "uefi"
-
-    # Method 5: Check for EFI directory
-    efi_paths = [
-        r"C:\Windows\Boot\EFI",
-        r"C:\EFI",
-        r"C:\Windows\Boot\EFI\bootmgfw.efi",
-    ]
-    for p in efi_paths:
-        if os.path.exists(p):
-            return "uefi"
 
     return "legacy"
 
@@ -110,10 +107,15 @@ def is_uefi() -> bool:
 
 def list_boot_entries(mode: str) -> list:
     """List boot entries for the given mode."""
-    try:
-        from .uefi_strategy import list_boot_entries_uefi
-    except ImportError:
-        from uefi_strategy import list_boot_entries_uefi
     if mode == "uefi":
+        try:
+            from .uefi_strategy import list_boot_entries_uefi
+        except ImportError:
+            from uefi_strategy import list_boot_entries_uefi
         return list_boot_entries_uefi()
-    return []
+
+    try:
+        from .legacy_strategy import list_boot_entries_legacy
+    except ImportError:
+        from legacy_strategy import list_boot_entries_legacy
+    return list_boot_entries_legacy()
