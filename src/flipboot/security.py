@@ -1,34 +1,17 @@
 """Security module - integrity checks and safe operations."""
 import hashlib
 import os
-import subprocess
+import platform
 import sys
 import urllib.request
+from typing import Optional
 
-
-# Known SHA256 hashes of project files (update when files change)
-# These are computed at build time; in development, use --update-hashes
-KNOWN_HASHES = {
-    "main.py": None,  # Will be computed on first run
-    "detector.py": None,
-    "tool_checker.py": None,
-    "uefi_strategy.py": None,
-    "legacy_strategy.py": None,
-}
 
 # Trusted download URLs (HTTPS only)
 TRUSTED_URLS = {
     "EasyBCD": "https://neosmart.net/EasyBCD/",
     "rEFInd": "https://www.rodsbooks.com/refind/getting.html",
     "grub4dos": "https://sourceforge.net/projects/grub4dos/",
-}
-
-# Official package repositories (for auto-install verification)
-TRUSTED_REPOS = {
-    "apt": ["archive.ubuntu.com", "deb.debian.org", "security.ubuntu.com"],
-    "dnf": ["download.fedoraproject.org", "mirrors.fedoraproject.org"],
-    "pacman": ["archlinux.org", "mirror.rackspace.com"],
-    "zypper": ["download.opensuse.org"],
 }
 
 
@@ -46,7 +29,7 @@ def get_project_dir() -> str:
     return os.path.dirname(os.path.abspath(__file__))
 
 
-def verify_file_integrity(filepath: str, expected_hash: str = None) -> tuple:
+def verify_file_integrity(filepath: str, expected_hash: Optional[str] = None) -> tuple:
     """Verify a single file's integrity. Returns (ok, actual_hash, message)."""
     if not os.path.exists(filepath):
         return False, "", f"File not found: {filepath}"
@@ -105,7 +88,8 @@ def verify_project_integrity(verbose: bool = True) -> bool:
                 if os.path.exists(filepath):
                     current_hash = compute_file_hash(filepath)
                     if filename in saved_hashes and saved_hashes[filename] != current_hash:
-                        print(f"  [WARNING] {filename} was modified since last run!")
+                        if verbose:
+                            print(f"  [WARNING] {filename} was modified since last run!")
                         all_ok = False
         except Exception:
             pass
@@ -123,7 +107,7 @@ def verify_project_integrity(verbose: bool = True) -> bool:
     return all_ok
 
 
-def safe_download(url: str, dest_path: str, expected_hash: str = None) -> bool:
+def safe_download(url: str, dest_path: str, expected_hash: Optional[str] = None) -> bool:
     """Download a file safely using HTTPS with optional hash verification."""
     # Enforce HTTPS
     if not url.startswith("https://"):
@@ -166,64 +150,9 @@ def safe_download(url: str, dest_path: str, expected_hash: str = None) -> bool:
         return False
 
 
-def safe_auto_install_linux(tool_name: str, package_manager: str) -> bool:
-    """Safely auto-install a tool on Linux with repository verification."""
-    import platform
-
-    # Map package managers to their verification commands
-    verify_cmds = {
-        "apt": ["apt-cache", "policy"],
-        "dnf": ["dnf", "info"],
-        "pacman": ["pacman", "-Si"],
-        "zypper": ["zypper", "info"],
-    }
-
-    print(f"  [*] Verifying package source for {tool_name}...")
-
-    # Check if package manager is available
-    if not __import__("shutil").which(package_manager.split()[0] if isinstance(package_manager, str) else package_manager):
-        print(f"  [ERROR] Package manager not found: {package_manager}")
-        return False
-
-    # Show what will be installed
-    print(f"  [*] Package manager: {package_manager}")
-    print(f"  [*] This will install {tool_name} from official repositories")
-
-    # Confirm with user
-    response = input(f"  Proceed with installation? (y/N): ").strip().lower()
-    if response != "y":
-        print("  [CANCELLED] Installation cancelled by user.")
-        return False
-
-    # Execute installation
-    try:
-        if isinstance(package_manager, str):
-            cmd = package_manager.split() + [tool_name]
-        else:
-            cmd = list(package_manager) + [tool_name]
-
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-
-        if result.returncode == 0:
-            print(f"  [OK] {tool_name} installed successfully!")
-            return True
-        else:
-            print(f"  [FAIL] Installation failed: {result.stderr[:200]}")
-            return False
-
-    except Exception as e:
-        print(f"  [FAIL] Installation error: {e}")
-        return False
-
-
 def check_admin_privileges() -> bool:
     """Check if running with admin/root privileges."""
-    system = platform.system().lower() if False else __import__("platform").system().lower()
+    system = platform.system().lower()
     if system == "windows":
         try:
             import ctypes
@@ -231,21 +160,19 @@ def check_admin_privileges() -> bool:
         except Exception:
             return False
     else:
-        return os.geteuid() == 0
+        geteuid = getattr(os, "geteuid", None)
+        return bool(geteuid and geteuid() == 0)
 
 
 def get_security_warnings() -> list:
     """Return list of security warnings for the current environment."""
     warnings = []
-    system = __import__("platform").system().lower()
+    system = platform.system().lower()
 
     if not check_admin_privileges():
         warnings.append("Not running with admin/root privileges - some operations may fail")
 
-    # Check if running from a writable location (could be tampered)
     project_dir = get_project_dir()
-    if os.access(project_dir, os.W_OK):
-        warnings.append(f"Project directory is writable: {project_dir}")
 
     # Check for suspicious files (skip in frozen/PyInstaller mode)
     if not getattr(sys, "frozen", False):
@@ -260,8 +187,13 @@ def get_security_warnings() -> list:
     return warnings
 
 
-def print_security_status():
-    """Print security status of the environment."""
+def print_security_status(integrity_ok: Optional[bool] = None):
+    """Print security status of the environment.
+
+    If integrity_ok is provided, reuse the result of an earlier check instead
+    of running the integrity verification again (which would overwrite the
+    marker file and hide a modification that was just reported).
+    """
     print("  [*] Security status:")
     warnings = get_security_warnings()
     if warnings:
@@ -270,9 +202,9 @@ def print_security_status():
     else:
         print("      [OK] No security warnings")
 
-    # Verify integrity
-    ok = verify_project_integrity(verbose=False)
-    print(f"      Integrity: {'OK' if ok else 'WARNING - files modified!'}")
+    if integrity_ok is None:
+        integrity_ok = verify_project_integrity(verbose=False)
+    print(f"      Integrity: {'OK' if integrity_ok else 'WARNING - files modified!'}")
 
 
 if __name__ == "__main__":
