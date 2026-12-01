@@ -272,7 +272,10 @@ def check_and_install(mode: str) -> bool:
 
 if __name__ == "__main__":
     import argparse
-    parser = argparse.ArgumentParser(description="Check and install boot tools")
+    parser = argparse.ArgumentParser(
+        prog="FlipBoot Tools",
+        description="FlipBoot - check and install required boot tools",
+    )
     parser.add_argument("--mode", choices=["uefi", "legacy"], default="uefi")
     args = parser.parse_args()
 

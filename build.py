@@ -194,7 +194,10 @@ def build_nuitka():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build FlipBoot executables")
+    parser = argparse.ArgumentParser(
+        prog="FlipBoot Build",
+        description="FlipBoot - build executables",
+    )
     parser.add_argument("--clean", action="store_true", help="Clean build artifacts first")
     parser.add_argument("--onefile", action="store_true", default=True, help="Single file executable (default)")
     parser.add_argument("--onedir", action="store_true", help="Directory-based executable")

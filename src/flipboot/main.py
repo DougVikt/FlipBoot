@@ -91,7 +91,12 @@ except ImportError:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Switch next boot to any OS - works on UEFI and Legacy BIOS"
+        prog="FlipBoot",
+        description="FlipBoot - Cross-OS Boot Switcher",
+        epilog=(
+            "Switches the next boot between Windows and Linux installations "
+            "on UEFI and Legacy BIOS systems."
+        ),
     )
     parser.add_argument(
         "-t", "--target",

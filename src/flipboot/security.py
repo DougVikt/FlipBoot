@@ -209,7 +209,10 @@ def print_security_status(integrity_ok: Optional[bool] = None):
 
 if __name__ == "__main__":
     import argparse
-    parser = argparse.ArgumentParser(description="Security checks for FlipBoot")
+    parser = argparse.ArgumentParser(
+        prog="FlipBoot Security",
+        description="FlipBoot - security and integrity checks",
+    )
     parser.add_argument("--check", action="store_true", help="Run security checks")
     parser.add_argument("--verify", action="store_true", help="Verify file integrity")
     parser.add_argument("--hashes", action="store_true", help="Show file hashes")
