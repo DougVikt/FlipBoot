@@ -1,0 +1,177 @@
+"""Regression tests for boot entry parsing and filtering."""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+from flipboot import legacy_strategy, uefi_strategy
+
+
+BCD_STORE = """Gerenciador de Inicialização do Windows
+---------------------------------------
+identificador           {bootmgr}
+description             Windows Boot Manager
+
+Carregador de Inicialização do Windows
+---------------------------------------
+identificador           {current}
+device                  partition=C:
+path                    \\WINDOWS\\system32\\winload.efi
+description             Windows\xff11
+"""
+
+BCD_FIRMWARE = """Gerenciador de Inicialização de Firmware
+----------------------------------------
+identificador           {fwbootmgr}
+displayorder            {kali-guid}
+
+Aplicativo de Firmware (101fffff)
+---------------------------------
+identificador           {windows-manager-guid}
+description             Windows Boot Manager
+
+Aplicativo de Firmware (101fffff)
+---------------------------------
+identificador           {kali-guid}
+description             kali
+
+Aplicativo de Firmware (101fffff)
+---------------------------------
+identificador           {uefi-os-guid}
+description             UEFI OS
+"""
+
+EFI_OUTPUT = (
+    "BootCurrent: 0001\n"
+    "BootOrder: 0001,0000\n"
+    "Boot0000* Windows Boot Manager\tHD(1,GPT,abc)/File(\\EFI\\Microsoft\\Boot\\bootmgfw.efi)\n"
+    "Boot0001* ubuntu\tHD(1,GPT,def)/File(\\EFI\\ubuntu\\shimx64.efi)\n"
+    "Boot0002* UEFI OS\tHD(1,GPT,ghi)/File(\\EFI\\BOOT\\BOOTX64.EFI)\n"
+)
+
+GRUB_CFG = """
+menuentry 'Ubuntu' --class ubuntu {
+    linux /boot/vmlinuz
+}
+submenu 'Advanced options for Ubuntu' {
+    menuentry 'Ubuntu, with Linux 6.8 (recovery mode)' {
+    }
+}
+menuentry 'Windows Boot Manager (on /dev/sda1)' {
+    chainloader +1
+}
+"""
+
+
+class _Result:
+    def __init__(self, stdout):
+        self.stdout = stdout
+        self.stderr = ""
+        self.returncode = 0
+
+
+def test_parse_bcd_blocks_supports_english_and_portuguese():
+    english = BCD_STORE.replace("identificador", "identifier")
+
+    for text in (BCD_STORE, english):
+        blocks = uefi_strategy._parse_bcd_blocks(text)
+        assert [block["guid"] for block in blocks] == ["{bootmgr}", "{current}"]
+        assert blocks[1]["description"] == "Windows\xff11"
+
+
+def test_clean_os_name():
+    assert uefi_strategy._clean_os_name("Windows\xff11") == "Windows 11"
+    assert uefi_strategy._clean_os_name("  kali  ") == "kali"
+
+
+def test_os_entry_filtering():
+    assert uefi_strategy._is_real_os_entry("kali", "{guid}", "")
+    assert uefi_strategy._is_real_os_entry("Windows 11", "{guid}", "")
+    assert uefi_strategy._is_real_os_entry("NixOS 24.11", "{guid}", "")
+    assert not uefi_strategy._is_real_os_entry("UEFI OS", "{guid}", "")
+    assert not uefi_strategy._is_real_os_entry("ST500LM034-2GH17A 3202", "{guid}", "")
+
+    # On Linux the Windows manager entry is the real Windows boot entry.
+    assert uefi_strategy._is_real_os_entry("Windows Boot Manager", "Boot0000", "")
+    # On Windows it is a duplicate of the BCD entry and is hidden.
+    assert not uefi_strategy._is_real_os_entry(
+        "Windows Boot Manager", "{guid}", "", skip_manager_names=True
+    )
+    # Other boot managers are real OS loaders and must stay visible.
+    assert uefi_strategy._is_real_os_entry(
+        "Linux Boot Manager", "{guid}", "", skip_manager_names=True
+    )
+
+
+def test_parse_efibootmgr_output():
+    entries = uefi_strategy._parse_efibootmgr_output(EFI_OUTPUT)
+
+    assert [(entry["guid"], entry["name"]) for entry in entries] == [
+        ("Boot0000", "Windows Boot Manager"),
+        ("Boot0001", "ubuntu"),
+    ]
+
+
+def test_list_windows_uefi_entries(monkeypatch):
+    outputs = {
+        ("bcdedit", "/enum"): BCD_STORE,
+        ("bcdedit", "/enum", "firmware"): BCD_FIRMWARE,
+    }
+
+    def fake_run(cmd, **kwargs):
+        return _Result(outputs[tuple(cmd)])
+
+    monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
+    monkeypatch.setattr(uefi_strategy.platform, "system", lambda: "Windows")
+
+    entries = uefi_strategy.list_boot_entries_uefi()
+
+    assert [(entry["name"], entry["guid"]) for entry in entries] == [
+        ("Windows 11", "{current}"),
+        ("kali", "{kali-guid}"),
+    ]
+
+
+def test_windows_to_windows_matches_cleaned_name(monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if tuple(cmd) == ("bcdedit", "/enum"):
+            return _Result(BCD_STORE)
+        return _Result("")
+
+    monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
+
+    assert uefi_strategy._switch_windows_to_windows("Windows 11", reboot=False)
+    assert ["bcdedit", "/default", "{current}"] in calls
+
+
+def test_windows_firmware_switch_uses_displayorder(monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if tuple(cmd) == ("bcdedit", "/enum", "firmware"):
+            return _Result(BCD_FIRMWARE)
+        return _Result("")
+
+    monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
+
+    assert uefi_strategy._switch_windows_uefi("kali", reboot=False, windows_to_windows=False)
+    assert ["bcdedit", "/displayorder", "{kali-guid}", "/addfirst"] in calls
+
+
+def test_list_grub_entries(monkeypatch):
+    monkeypatch.setattr(
+        legacy_strategy,
+        "_read_grub_cfg",
+        lambda: ("/boot/grub/grub.cfg", GRUB_CFG),
+    )
+
+    entries = legacy_strategy._list_grub_entries()
+
+    assert [entry["name"] for entry in entries] == [
+        "Ubuntu",
+        "Windows Boot Manager (on /dev/sda1)",
+    ]
