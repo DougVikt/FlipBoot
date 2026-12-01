@@ -6,7 +6,7 @@ import sys
 try:
     from . import __version__
 except ImportError:
-    __version__ = "0.1.0-alpha"
+    __version__ = "0.1.1-alpha"
 
 
 # Only emit ANSI escapes when the output is an interactive terminal.
@@ -55,24 +55,34 @@ def clear_screen():
 
 def print_banner():
     """Print the application banner."""
-    title = f"         Cross-OS Boot Switcher v{__version__}"
-    subtitle = "         UEFI & Legacy BIOS | Windows/Linux/macOS"
-    banner = "\n".join([
+    title = f"FlipBoot - Cross-OS Boot Switcher v{__version__}"
+    subtitle = "UEFI & Legacy BIOS | Windows/Linux/macOS"
+    art = [
+        r" _____ _ _       ____              _",
+        r"|  ___| (_)_ __ | __ )  ___   ___ | |_",
+        r"| |_  | | | '_ \|  _ \ / _ \ / _ \| __|",
+        r"|  _| | | | |_) | |_) | (_) | (_) | |_",
+        r"|_|   |_|_| .__/|____/ \___/ \___/ \__|",
+        r"          |_|",
+    ]
+
+    art_width = max(len(line) for line in art)
+    art = [line.ljust(art_width) for line in art]
+
+    banner_lines = [
         "",
         "  +==============================================================+",
         "  |                                                              |",
-        r"  |     ____    ____  ____     ____   ____  ____    _   _        |",
-        r"  |    / ___|  |  _ \|  _ \   | __ ) | __ )|  _ \  | | | |       |",
-        r"  |    \___ \  | |_) | |_) |  |  _ \ |  _ \| |_) | | |_| |       |",
-        r"  |     ___) | |  __/|  __/   | |_) || |_) |  __/  |  _  |       |",
-        r"  |    |____/  |_|   |_|      |____/ |____/|_|     |_| |_|       |",
+    ]
+    banner_lines.extend("  |" + line.center(62) + "|" for line in art)
+    banner_lines.extend([
         "  |                                                              |",
-        "  |" + f"{title:<62}" + "|",
-        "  |" + f"{subtitle:<62}" + "|",
+        "  |" + title.center(62) + "|",
+        "  |" + subtitle.center(62) + "|",
         "  +==============================================================+",
         "",
     ])
-    print(Colors.CYAN + banner + Colors.RESET)
+    print(Colors.CYAN + "\n".join(banner_lines) + Colors.RESET)
 
 
 def print_section(title: str):

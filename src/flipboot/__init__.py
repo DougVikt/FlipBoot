@@ -7,7 +7,7 @@ Copyright (c) 2026 Lord_Doug
 License: MIT
 """
 
-__version__ = "0.1.0-alpha"
+__version__ = "0.1.1-alpha"
 __author__ = "Lord_Doug"
 __license__ = "MIT"
 
