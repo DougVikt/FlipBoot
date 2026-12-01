@@ -40,7 +40,7 @@ pip install pyinstaller
 # Build
 python3 build.py --clean
 
-# Output: dist/FlipBoot.app
+# Output: dist/FlipBoot (single executable)
 ```
 
 ## Build Options
@@ -62,25 +62,28 @@ For building on all platforms simultaneously, use GitHub Actions:
 3. Download artifacts from the Actions tab
 4. Release will be created automatically (as draft)
 
+The release assets are renamed to `FlipBoot-windows.exe`, `FlipBoot-linux`,
+and `FlipBoot-macos` so the three binaries can coexist in one release.
+
 ## Manual Cross-Platform Build
 
 To build for multiple platforms manually:
 1. Build on Windows → `dist/FlipBoot.exe`
 2. Build on Linux → `dist/FlipBoot`
-3. Build on macOS → `dist/FlipBoot.app`
+3. Build on macOS → `dist/FlipBoot`
 4. Package all three into a release archive
 
 ## Build Tips
 
 ### Reducing Size
-- Use `--upx` for compression (requires UPX)
+- Install UPX; `build.py` uses it automatically when it is on `PATH`
 - Exclude unnecessary modules (already configured)
 - Use `--onedir` for faster startup (larger size)
 
 ### Debugging
-- Add `--debug` flag to PyInstaller for verbose output
+- Run PyInstaller directly with `--log-level DEBUG` for verbose output
 - Check `build/` directory for intermediate files
-- Use `--log-level DEBUG` for detailed logs
+- Inspect the generated `FlipBoot.spec` when troubleshooting imports
 
 ### Code Signing (Optional)
 - Windows: Use `signtool` with a code signing certificate

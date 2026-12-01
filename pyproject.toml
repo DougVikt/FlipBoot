@@ -32,9 +32,9 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/LordDoug/FlipBoot"
-Repository = "https://github.com/LordDoug/FlipBoot"
-Issues = "https://github.com/LordDoug/FlipBoot/issues"
+Homepage = "https://github.com/DougVikt/FlipBoot"
+Repository = "https://github.com/DougVikt/FlipBoot"
+Issues = "https://github.com/DougVikt/FlipBoot/issues"
 
 [project.scripts]
 flipboot = "flipboot.main:main"

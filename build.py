@@ -14,6 +14,7 @@ Requirements:
 """
 
 import argparse
+import importlib.util
 import os
 import platform
 import shutil
@@ -109,9 +110,11 @@ def build_pyinstaller(onefile: bool = True, onedir: bool = False):
         cmd.extend(["--exclude-module", ex])
 
     # UPX compression (only if UPX is available)
-    upx_available = os.path.exists("/usr/bin/upx") or os.path.exists("C:\\upx") or shutil.which("upx")
-    if upx_available:
-        cmd.append("--upx")
+    upx_path = shutil.which("upx")
+    if upx_path:
+        cmd.extend(["--upx-dir", os.path.dirname(upx_path)])
+    elif os.path.isdir("C:\\upx"):
+        cmd.extend(["--upx-dir", "C:\\upx"])
     else:
         cmd.append("--noupx")
 
@@ -125,7 +128,7 @@ def build_pyinstaller(onefile: bool = True, onedir: bool = False):
     print(f"  [*] Running: {' '.join(cmd)}")
     print()
 
-    result = subprocess.run(cmd, cwd=PROJECT_DIR, env=env)
+    result = subprocess.run(cmd, cwd=PROJECT_DIR, env=env, check=False)
 
     if result.returncode == 0:
         print()
@@ -141,9 +144,8 @@ def _print_build_info(system: str):
     """Print information about the built executable."""
     if system == "windows":
         exe_path = os.path.join(DIST_DIR, "FlipBoot.exe")
-    elif system == "darwin":
-        exe_path = os.path.join(DIST_DIR, "FlipBoot.app")
     else:
+        # build.py produces a single executable on both Linux and macOS.
         exe_path = os.path.join(DIST_DIR, "FlipBoot")
 
     if os.path.exists(exe_path):
@@ -160,13 +162,10 @@ def _print_build_info(system: str):
 def build_nuitka():
     """Build executable using Nuitka (optional, faster)."""
     print("\n  Building with Nuitka...")
-    try:
-        import nuitka
-    except ImportError:
+    if importlib.util.find_spec("nuitka") is None:
         print("  [ERROR] Nuitka not found. Install with: pip install nuitka")
         sys.exit(1)
 
-    system = platform.system().lower()
     cmd = [
         sys.executable, "-m", "nuitka",
         "--standalone",
@@ -175,14 +174,17 @@ def build_nuitka():
         "--output-filename=FlipBoot",
         f"--output-dir={DIST_DIR}",
         "--include-package=flipboot",
-        "--nofollow-import-to=tkinter,matplotlib,numpy,pandas",
-        os.path.join("src", "flipboot", "main.py"),
+        "--nofollow-import-to=tkinter",
+        "--nofollow-import-to=matplotlib",
+        "--nofollow-import-to=numpy",
+        "--nofollow-import-to=pandas",
+        "flipboot_entry.py",
     ]
 
     env = os.environ.copy()
     env["PYTHONPATH"] = SRC_DIR + os.pathsep + env.get("PYTHONPATH", "")
 
-    result = subprocess.run(cmd, cwd=PROJECT_DIR, env=env)
+    result = subprocess.run(cmd, cwd=PROJECT_DIR, env=env, check=False)
 
     if result.returncode == 0:
         print("  [OK] Nuitka build successful!")
@@ -231,13 +233,11 @@ def main():
 
 
 def check_nuitka():
-    try:
-        import nuitka
-        print(f"  [OK] Nuitka found.")
+    if importlib.util.find_spec("nuitka") is not None:
+        print("  [OK] Nuitka found.")
         return True
-    except ImportError:
-        print("  [ERROR] Nuitka not found. Install with: pip install nuitka")
-        return False
+    print("  [ERROR] Nuitka not found. Install with: pip install nuitka")
+    return False
 
 
 if __name__ == "__main__":

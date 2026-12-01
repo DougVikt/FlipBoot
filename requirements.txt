@@ -1,4 +1,6 @@
-# FlipBoot - Boot Switcher to Linux
-# No external dependencies required - uses only Python standard library
-
-python>=3.8
+# FlipBoot has no external runtime dependencies.
+# It only uses the Python standard library (Python 3.8+).
+#
+# For development and executable builds:
+#   pip install pyinstaller
+#   pip install pytest
