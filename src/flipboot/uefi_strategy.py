@@ -1,4 +1,5 @@
 """UEFI boot strategy - change boot order using platform-specific tools."""
+import os
 import platform
 import re
 import subprocess
@@ -11,15 +12,48 @@ _SKIP_NAMES = [
     "gerenciador de inicializacao de firmware",
     "firmware boot manager",
     "fwbootmgr",
-    "windows boot manager",
     "uefi os",
-    "boot manager",
     "aplicativo de firmware",
     "firmware application",
 ]
 
+# Windows may list "Windows Boot Manager" several times in the firmware
+# namespace.  Those are duplicates of the BCD entry and are hidden on Windows,
+# but on Linux "Windows Boot Manager" is the only way to boot Windows and must
+# be kept visible.
+_IDENTIFIER_RE = re.compile(r"(?:identifier|identificador)\s+(\{[a-zA-Z0-9-]+\})", re.IGNORECASE)
 
-def _is_real_os_entry(name: str, guid: str, block: str) -> bool:
+
+def _parse_bcd_blocks(output: str) -> list:
+    """Parse bcdedit output into blocks with guid, description, lines and text."""
+    blocks = re.split(r"\r?\n\s*\r?\n", output)
+    parsed = []
+    for block in blocks:
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        if len(lines) < 2:
+            continue
+        match = _IDENTIFIER_RE.search(block)
+        if not match:
+            continue
+
+        description = ""
+        for line in lines:
+            if line.lower().startswith(("description", "descrição", "descricao")):
+                parts = line.split(None, 1)
+                if len(parts) > 1:
+                    description = parts[1].strip()
+                break
+
+        parsed.append({
+            "guid": match.group(1),
+            "description": description,
+            "lines": lines,
+            "block": block,
+        })
+    return parsed
+
+
+def _is_real_os_entry(name: str, guid: str, block: str, skip_manager_names: bool = False) -> bool:
     """Check if an entry represents an actual OS installation."""
     name_lower = name.lower().strip()
 
@@ -32,10 +66,23 @@ def _is_real_os_entry(name: str, guid: str, block: str) -> bool:
         if skip in name_lower:
             return False
 
+    # On Windows the firmware namespace repeats the Windows Boot Manager
+    # entry.  Only hide those duplicates: other boot managers (for example
+    # systemd-boot's "Linux Boot Manager") are real OS entries.
+    if skip_manager_names and name_lower in (
+        "windows boot manager",
+        "gerenciador de inicialização do windows",
+        "gerenciador de inicializacao do windows",
+    ):
+        return False
+
     # Skip entries that look like disk names (e.g., "ST500LM034-2GH17A 3202")
     os_keywords = ["windows", "linux", "ubuntu", "kali", "fedora", "debian", "arch",
                    "manjaro", "mint", "opensuse", "suse", "grub", "pop", "centos",
-                   "redhat", "gentoo", "slackware", "zorin", "elementary", "deepin"]
+                   "redhat", "gentoo", "slackware", "zorin", "elementary", "deepin",
+                   "nixos", "endeavouros", "garuda", "alpine", "void", "solus",
+                   "rocky", "alma", "oracle", "amazon", "parrot", "kubuntu",
+                   "xubuntu", "lubuntu", "neon", "tails", "qubes", "clear"]
     if not any(kw in name_lower for kw in os_keywords):
         # Check if it's a disk name pattern (has digits and spaces)
         if any(c.isdigit() for c in name) and " " in name:
@@ -63,6 +110,30 @@ def _clean_os_name(name: str) -> str:
     return name
 
 
+def _parse_efibootmgr_output(output: str) -> list:
+    """Parse efibootmgr output, keeping only the entry label."""
+    entries = []
+    for line in output.splitlines():
+        match = re.match(r"Boot([0-9A-Fa-f]+)\*?\s+(.+)", line)
+        if not match:
+            continue
+
+        num = match.group(1)
+        # efibootmgr separates the label from the device path with a tab.
+        name = match.group(2).split("\t", 1)[0].strip()
+        if not _is_real_os_entry(name, f"Boot{num}", line):
+            continue
+
+        entries.append({
+            "name": _clean_os_name(name),
+            "guid": f"Boot{num}",
+            "disk": "EFI",
+            "raw": line,
+            "type": "efi",
+        })
+    return entries
+
+
 def list_boot_entries_uefi() -> list:
     """List all UEFI boot entries. Returns list of dicts with name, guid, disk."""
     system = platform.system().lower()
@@ -77,15 +148,9 @@ def list_boot_entries_uefi() -> list:
                 capture_output=True, text=True, timeout=30,
             )
             if result.stdout:
-                blocks = re.split(r"\n\s*\n", result.stdout)
-                for block in blocks:
-                    if "Windows" not in block and "windows" not in block.lower():
-                        continue
-                    lines = [l.strip() for l in block.splitlines() if l.strip()]
-                    id_match = re.search(r"identificador\s+(\{[a-zA-Z0-9-]+\})", block, re.IGNORECASE)
-                    if not id_match:
-                        continue
-                    guid = id_match.group(1)
+                for entry in _parse_bcd_blocks(result.stdout):
+                    guid = entry["guid"]
+                    block = entry["block"]
                     if guid in ("{bootmgr}", "{fwbootmgr}", "{default}", "{globalsettings}"):
                         continue
                     if guid in seen_guids:
@@ -95,12 +160,7 @@ def list_boot_entries_uefi() -> list:
                     if "winload" not in block.lower():
                         continue
 
-                    desc = "Windows"
-                    for line in lines:
-                        if line.lower().startswith("description"):
-                            desc = line.split(None, 1)[-1] if len(line.split()) > 1 else desc
-                            break
-
+                    desc = entry["description"] or "Windows"
                     if not _is_real_os_entry(desc, guid, block):
                         continue
 
@@ -124,37 +184,32 @@ def list_boot_entries_uefi() -> list:
             if not result.stdout:
                 return entries
 
-            blocks = re.split(r"\n\s*\n", result.stdout)
-            for block in blocks:
-                lines = [l.strip() for l in block.splitlines() if l.strip()]
-                if len(lines) < 2:
-                    continue
-                # Find the identifier of this block (must be "identificador {guid}")
-                id_match = re.search(r"identificador\s+(\{[a-zA-Z0-9-]+\})", block, re.IGNORECASE)
-                if not id_match:
-                    continue
-                guid = id_match.group(1)
-                if guid == "{fwbootmgr}":
-                    continue
-                if guid in seen_guids:
+            for entry in _parse_bcd_blocks(result.stdout):
+                guid = entry["guid"]
+                lines = entry["lines"]
+                block = entry["block"]
+                if guid == "{fwbootmgr}" or guid in seen_guids:
                     continue
 
                 # Extract description (prefer description field over first line)
-                desc = None
-                for line in lines:
-                    if line.lower().startswith("description"):
-                        desc = line.split(None, 1)[-1] if len(line.split()) > 1 else None
-                        break
+                desc = entry["description"]
                 if not desc:
                     # Use first non-separator line as name
                     for line in lines:
-                        if not line.startswith("-") and not line.startswith("identificador") and not line.startswith("device") and not line.startswith("path") and not line.startswith("description"):
-                            desc = line
-                            break
+                        lower = line.lower()
+                        if line.startswith("-"):
+                            continue
+                        if lower.startswith((
+                            "identificador", "identifier", "device", "path",
+                            "description", "descrição", "descricao",
+                        )):
+                            continue
+                        desc = line
+                        break
                     if not desc:
                         desc = lines[0] if lines else "Unknown"
 
-                if not _is_real_os_entry(desc, guid, block):
+                if not _is_real_os_entry(desc, guid, block, skip_manager_names=True):
                     continue
 
                 # Extract disk info
@@ -182,20 +237,7 @@ def list_boot_entries_uefi() -> list:
                 capture_output=True, text=True, timeout=30,
             )
             if result.stdout:
-                for line in result.stdout.splitlines():
-                    m = re.match(r"Boot([0-9A-Fa-f]+)\*?\s+(.+)", line)
-                    if m:
-                        num = m.group(1)
-                        name = m.group(2).strip()
-                        if not _is_real_os_entry(name, f"Boot{num}", line):
-                            continue
-                        entries.append({
-                            "name": _clean_os_name(name),
-                            "guid": f"Boot{num}",
-                            "disk": "EFI",
-                            "raw": line,
-                            "type": "efi",
-                        })
+                entries.extend(_parse_efibootmgr_output(result.stdout))
         except Exception:
             pass
 
@@ -244,47 +286,41 @@ def _switch_windows_uefi(target: str, reboot: bool, windows_to_windows: bool) ->
             print(f"  stderr: {result.stderr}")
         return False
 
-    output = result.stdout
-    blocks = output.split("\n\n")
+    entries = _parse_bcd_blocks(result.stdout)
     guid = None
     matched_name = None
 
-    for block in blocks:
-        lines = [l.strip() for l in block.splitlines() if l.strip()]
-        if len(lines) < 2:
+    target_normalized = " ".join(target.lower().split())
+
+    for entry in entries:
+        g = entry["guid"]
+        if g in ("{bootmgr}", "{fwbootmgr}", "{default}", "{globalsettings}"):
             continue
-        id_match = re.search(r"identificador\s+(\{[a-zA-Z0-9-]+\})", block, re.IGNORECASE)
-        if not id_match:
+
+        desc = _clean_os_name(entry["description"])
+        block_normalized = " ".join(entry["block"].lower().split())
+
+        if not _is_real_os_entry(desc, g, entry["block"], skip_manager_names=True):
             continue
-        g = id_match.group(1)
-        if g == "{fwbootmgr}":
-            continue
-        # Check if block contains target (case-insensitive)
-        if target.lower() in block.lower():
+
+        # Check the cleaned description first (bcdedit may contain control
+        # characters) and fall back to the raw block.
+        if target_normalized in desc.lower() or target_normalized in block_normalized:
             guid = g
-            for line in lines:
-                if line.lower().startswith("description"):
-                    matched_name = line.split(None, 1)[-1] if len(line.split()) > 1 else None
-                    break
-            if not matched_name:
-                matched_name = lines[0] if lines else target
+            matched_name = desc or (
+                entry["lines"][0] if entry["lines"] else target
+            )
             break
 
     if not guid:
         print(f"  ERROR: No firmware entry matching '{target}' found.")
         print("  Available entries:")
-        for block in blocks:
-            lines = [l.strip() for l in block.splitlines() if l.strip()]
-            if len(lines) < 2:
-                continue
-            id_match = re.search(r"identificador\s+(\{[a-zA-Z0-9-]+\})", block, re.IGNORECASE)
-            if id_match and id_match.group(1) != "{fwbootmgr}":
-                desc = lines[0] if lines else "Unknown"
-                for line in lines:
-                    if line.lower().startswith("description"):
-                        desc = line.split(None, 1)[-1] if len(line.split()) > 1 else desc
-                        break
-                print(f"    - {id_match.group(1)} : {desc}")
+        for entry in entries:
+            if entry["guid"] != "{fwbootmgr}":
+                desc = entry["description"] or (
+                    entry["lines"][0] if entry["lines"] else "Unknown"
+                )
+                print(f"    - {entry['guid']} : {desc}")
         return False
 
     print(f"  Found entry: {matched_name or target} ({guid})")
@@ -339,44 +375,35 @@ def _switch_windows_to_windows(target: str, reboot: bool) -> bool:
         print("  ERROR: Failed to read BCD store.")
         return False
 
-    output = result.stdout
-    blocks = output.split("\n\n")
+    entries = _parse_bcd_blocks(result.stdout)
     guid = None
     matched_name = None
 
-    for block in blocks:
-        lines = [l.strip() for l in block.splitlines() if l.strip()]
-        if len(lines) < 2:
+    target_normalized = " ".join(target.lower().split())
+    target_words = target_normalized.split()
+
+    for entry in entries:
+        block = entry["block"]
+        # Windows boot entries load winload.efi / winload.exe.
+        if "winload" not in block.lower():
             continue
-        # Must contain winload (Windows boot entry)
-        if "winload" not in block.lower() and "windows" not in block.lower():
-            continue
-        id_match = re.search(r"identificador\s+(\{[a-zA-Z0-9-]+\})", block, re.IGNORECASE)
-        if not id_match:
-            continue
-        g = id_match.group(1)
+        g = entry["guid"]
         if g in ("{bootmgr}", "{fwbootmgr}", "{default}", "{globalsettings}"):
             continue
 
         # Check if block contains target (normalize spaces and special chars)
         block_normalized = " ".join(block.lower().split())
-        target_normalized = " ".join(target.lower().split())
-        target_words = target_normalized.split()
 
         full_match = target_normalized in block_normalized
         words_match = len(target_words) > 0 and all(w in block_normalized for w in target_words)
 
         if full_match or words_match:
-            desc = ""
-            for line in lines:
-                if line.lower().startswith("description"):
-                    desc = " ".join(line.split(None, 1)[-1].lower().split()) if len(line.split()) > 1 else ""
-                    break
+            desc = " ".join(_clean_os_name(entry["description"]).lower().split())
 
             if desc:
                 if target_normalized in desc or all(w in desc for w in target_words):
                     guid = g
-                    matched_name = desc
+                    matched_name = _clean_os_name(entry["description"])
                     break
             else:
                 guid = g
@@ -386,20 +413,12 @@ def _switch_windows_to_windows(target: str, reboot: bool) -> bool:
     if not guid:
         print(f"  ERROR: No Windows entry matching '{target}' found in BCD store.")
         print("  Available Windows entries:")
-        for block in blocks:
-            lines = [l.strip() for l in block.splitlines() if l.strip()]
-            if len(lines) < 2:
+        for entry in entries:
+            if "winload" not in entry["block"].lower():
                 continue
-            if "winload" not in block.lower():
-                continue
-            id_match = re.search(r"identificador\s+(\{[a-zA-Z0-9-]+\})", block, re.IGNORECASE)
-            if id_match and id_match.group(1) not in ("{current}", "{bootmgr}", "{fwbootmgr}", "{default}"):
-                desc = "Windows"
-                for line in lines:
-                    if line.lower().startswith("description"):
-                        desc = line.split(None, 1)[-1] if len(line.split()) > 1 else desc
-                        break
-                print(f"    - {id_match.group(1)} : {desc}")
+            if entry["guid"] not in ("{current}", "{bootmgr}", "{fwbootmgr}", "{default}"):
+                desc = entry["description"] or "Windows"
+                print(f"    - {entry['guid']} : {desc}")
         return False
 
     print(f"  Found Windows entry: {matched_name} ({guid})")
@@ -459,12 +478,14 @@ def _switch_linux_uefi(target: str, reboot: bool) -> bool:
     matched_name = None
 
     for line in output.splitlines():
-        if target.lower() in line.lower():
-            m = re.match(r"Boot([0-9A-Fa-f]+)\*?\s+(.+)", line)
-            if m:
-                boot_num = m.group(1)
-                matched_name = m.group(2).strip()
-                break
+        m = re.match(r"Boot([0-9A-Fa-f]+)\*?\s+(.+)", line)
+        if not m:
+            continue
+        name = m.group(2).split("\t", 1)[0].strip()
+        if target.lower() in name.lower() or target.lower() in _clean_os_name(name).lower():
+            boot_num = m.group(1)
+            matched_name = _clean_os_name(name)
+            break
 
     if not boot_num:
         print(f"  ERROR: No boot entry matching '{target}' found.")
@@ -484,9 +505,12 @@ def _switch_linux_uefi(target: str, reboot: bool) -> bool:
     new_order_str = ",".join(new_order)
 
     print("  [*] Setting as first boot entry...")
+    efibootmgr_cmd = ["efibootmgr", "-o", new_order_str]
+    if os.geteuid() != 0:
+        efibootmgr_cmd = ["sudo"] + efibootmgr_cmd
     try:
         result = subprocess.run(
-            ["sudo", "efibootmgr", "-o", new_order_str],
+            efibootmgr_cmd,
             capture_output=True, text=True, timeout=30,
         )
     except Exception as e:
@@ -504,7 +528,8 @@ def _switch_linux_uefi(target: str, reboot: bool) -> bool:
         print("  Rebooting in 5 seconds... (close window to cancel)")
         time.sleep(5)
         try:
-            subprocess.run(["sudo", "reboot"], check=False)
+            reboot_cmd = ["reboot"] if os.geteuid() == 0 else ["sudo", "reboot"]
+            subprocess.run(reboot_cmd, check=False)
         except Exception as e:
             print(f"  ERROR: Failed to reboot: {e}")
             return False
