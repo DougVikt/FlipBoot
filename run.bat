@@ -10,11 +10,8 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
-:: Set PYTHONPATH to include src directory
+:: Set PYTHONPATH to include the src directory
 set "PYTHONPATH=%~dp0src;%PYTHONPATH%"
 
-python -m flipboot.main %* 2>nul
-if %errorlevel% neq 0 (
-    python src\flipboot\main.py %*
-)
+python -m flipboot.main %*
 pause

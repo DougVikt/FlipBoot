@@ -6,6 +6,21 @@ import platform
 import sys
 
 # ---- Request elevation at the very beginning -----------------------------
+def _relaunch_command():
+    """Return (executable, arguments, working_dir) for an elevated relaunch."""
+    if getattr(sys, "frozen", False):
+        # PyInstaller executable: relaunch the executable itself.
+        return sys.executable, list(sys.argv[1:]), os.path.dirname(sys.executable)
+
+    script_path = os.path.abspath(sys.argv[0])
+    if script_path.lower().endswith(".py"):
+        # Running from source: python <script> [args...]
+        return sys.executable, [script_path] + list(sys.argv[1:]), os.path.dirname(script_path)
+
+    # Installed console script (pip entry point): python -m flipboot.main [args...]
+    return sys.executable, ["-m", "flipboot.main"] + list(sys.argv[1:]), os.getcwd()
+
+
 def _ensure_elevated():
     """Ensure the script runs with admin/root privileges. Re-launch if needed."""
     system = platform.system().lower()
@@ -21,26 +36,31 @@ def _ensure_elevated():
         print("  [*] Requesting administrator privileges...")
         try:
             import ctypes
-            # Build the command line: script path + arguments
-            script_path = os.path.abspath(sys.argv[0])
-            args = [f'"{script_path}"'] + [f'"{a}"' for a in sys.argv[1:]]
-            ctypes.windll.shell32.ShellExecuteW(
-                None, "runas", sys.executable, " ".join(args), os.path.dirname(script_path), 1
+            import subprocess
+
+            executable, arguments, workdir = _relaunch_command()
+            params = subprocess.list2cmdline(arguments)
+            result = ctypes.windll.shell32.ShellExecuteW(
+                None, "runas", executable, params, workdir, 1
             )
+            if result <= 32:
+                print("  [ERROR] Elevation was cancelled or failed.")
+                print("  Please run this program as Administrator.")
+                sys.exit(1)
             sys.exit(0)
         except Exception as e:
             print(f"  [ERROR] Failed to elevate: {e}")
             print("  Please run this script as Administrator.")
             sys.exit(1)
 
-    elif system == "linux" or system == "darwin":
+    elif system in ("linux", "darwin"):
         if os.geteuid() == 0:
             return True
 
         print("  [*] Requesting root privileges...")
         try:
-            script_path = os.path.abspath(sys.argv[0])
-            os.execvp("sudo", ["sudo", sys.executable, script_path] + sys.argv[1:])
+            executable, arguments, _ = _relaunch_command()
+            os.execvp("sudo", ["sudo", executable] + arguments)
         except Exception as e:
             print(f"  [ERROR] Failed to elevate: {e}")
             print("  Please run this script with sudo.")
@@ -58,8 +78,7 @@ try:
     from .uefi_strategy import switch_boot_uefi
     from .legacy_strategy import switch_boot_legacy
     from .ui import (print_banner, print_section, print_step, print_success, print_error,
-                    print_warning, print_info, print_entry, print_progress, print_table,
-                    print_footer, ask_yes_no, ask_choice)
+                    print_warning, print_info, print_entry, print_footer, ask_yes_no)
 except ImportError:
     from detector import detect_boot_mode, list_boot_entries
     from tool_checker import check_and_install
@@ -67,8 +86,7 @@ except ImportError:
     from uefi_strategy import switch_boot_uefi
     from legacy_strategy import switch_boot_legacy
     from ui import (print_banner, print_section, print_step, print_success, print_error,
-                    print_warning, print_info, print_entry, print_progress, print_table,
-                    print_footer, ask_yes_no, ask_choice)
+                    print_warning, print_info, print_entry, print_footer, ask_yes_no)
 
 
 def main():
@@ -100,11 +118,6 @@ def main():
         action="store_true",
         help="Abort if integrity check fails",
     )
-    parser.add_argument(
-        "--no-menu",
-        action="store_true",
-        help="Skip interactive menu (use with --target)",
-    )
     args = parser.parse_args()
 
     print_banner()
@@ -119,7 +132,7 @@ def main():
             print_error("Integrity check failed. Aborting (--strict mode).")
             sys.exit(1)
         print_info("Continuing anyway (use --strict to abort on integrity failure)")
-    print_security_status()
+    print_security_status(integrity_ok)
     print()
 
     # Detect boot mode
@@ -132,6 +145,25 @@ def main():
         sys.exit(1)
 
     print_step(f"Boot mode: {mode.upper()}", "ok")
+    print()
+
+    if platform.system().lower() == "darwin":
+        print_info("Automatic boot switching is not supported on macOS.")
+        print_info("Restart and hold Option to choose a startup disk.")
+        print_footer()
+        sys.exit(0)
+
+    # Check and install required tools before reading boot entries, so that a
+    # missing efibootmgr/grub-set-default does not look like "no entries".
+    print_section("Tool Check")
+    print_step("Checking required tools...", "info")
+    if not check_and_install(mode):
+        print()
+        print_error("Cannot proceed without required tools.")
+        print_info("Please install them manually and try again.")
+        print_footer()
+        sys.exit(1)
+    print_step("All required tools available", "ok")
     print()
 
     # Read boot entries
@@ -149,18 +181,28 @@ def main():
         print_entry(i, entry["name"], entry["guid"], entry.get("disk", ""))
     print()
 
-    # Interactive menu (unless --no-menu or --target provided)
-    if args.target and args.no_menu:
+    # --list only shows the entries and exits
+    if args.list:
+        print_footer()
+        sys.exit(0)
+
+    # Interactive menu (unless --target provided)
+    if args.target:
         target = args.target
         windows_to_windows = args.windows_to_windows
-    elif args.target and not args.no_menu:
-        # Target provided but still show menu for confirmation
-        target = args.target
-        windows_to_windows = args.windows_to_windows
+        reboot = args.reboot
+
+        # A Windows BCD entry is not a firmware entry.  When the target names
+        # one, switch through the BCD store automatically.
+        if not windows_to_windows:
+            for entry in entries:
+                if entry.get("type") == "windows_bcd" and entry["name"].lower() == target.lower():
+                    windows_to_windows = True
+                    break
     else:
         # Interactive mode: ask user to choose
         print_info("Enter the number of the OS you want to boot into:")
-        print_info("Or type 'q' to quit, 'r' to reboot after switching")
+        print_info("Or type 'q' to quit")
         print()
 
         while True:
@@ -177,7 +219,7 @@ def main():
                     selected = entries[idx]
                     target = selected["name"]
                     # Auto-detect windows-to-windows
-                    windows_to_windows = selected.get("type") == "windows_bcd" or "BCD" in selected["name"]
+                    windows_to_windows = selected.get("type") == "windows_bcd"
 
                     # Ask if user wants to reboot
                     if not args.reboot:
@@ -189,18 +231,6 @@ def main():
                     print_error(f"Invalid choice. Enter a number between 1 and {len(entries)}.")
             except ValueError:
                 print_error("Please enter a valid number.")
-
-    # Check and install required tools
-    print_section("Tool Check")
-    print_step("Checking required tools...", "info")
-    if not check_and_install(mode):
-        print()
-        print_error("Cannot proceed without required tools.")
-        print_info("Please install them manually and try again.")
-        print_footer()
-        sys.exit(1)
-    print_step("All required tools available", "ok")
-    print()
 
     # Switch based on mode
     print_section("Boot Switch")
