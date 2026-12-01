@@ -3,20 +3,21 @@ import platform
 import shutil
 import subprocess
 import sys
+from typing import Optional
 
-# Import security module if available
+# Check whether the security module is available (used for the install note).
 try:
-    from .security import safe_download, TRUSTED_URLS
-    SECURITY_AVAILABLE = True
+    from . import security as _security
 except ImportError:
     try:
-        from security import safe_download, TRUSTED_URLS
-        SECURITY_AVAILABLE = True
+        import security as _security
     except ImportError:
-        SECURITY_AVAILABLE = False
+        _security = None
+
+SECURITY_AVAILABLE = _security is not None
 
 
-# Tool definitions: name -> {description, windows, linux, macos, auto_install_linux}
+# Tool definitions: name -> {description, windows, linux, macos}
 TOOLS = {
     "bcdedit": {
         "description": "Windows Boot Configuration Data editor (built-in)",
@@ -29,10 +30,10 @@ TOOLS = {
         "windows": None,
         "linux": {
             "package": "efibootmgr",
-            "apt": "sudo apt install efibootmgr",
-            "dnf": "sudo dnf install efibootmgr",
-            "pacman": "sudo pacman -S efibootmgr",
-            "zypper": "sudo zypper install efibootmgr",
+            "apt": "apt install -y efibootmgr",
+            "dnf": "dnf install -y efibootmgr",
+            "pacman": "pacman -S --noconfirm efibootmgr",
+            "zypper": "zypper install -y efibootmgr",
         },
         "macos": None,
     },
@@ -41,22 +42,10 @@ TOOLS = {
         "windows": None,
         "linux": {
             "package": "grub-common",
-            "apt": "sudo apt install grub-common",
-            "dnf": "sudo dnf install grub2-tools",
-            "pacman": "sudo pacman -S grub",
-            "zypper": "sudo zypper install grub2",
-        },
-        "macos": None,
-    },
-    "update-grub": {
-        "description": "GRUB configuration updater (Linux Legacy)",
-        "windows": None,
-        "linux": {
-            "package": "grub2-common",
-            "apt": "sudo apt install grub-pc",
-            "dnf": "sudo dnf install grub2-tools",
-            "pacman": "sudo pacman -S grub",
-            "zypper": "sudo zypper install grub2",
+            "apt": "apt install -y grub-common",
+            "dnf": "dnf install -y grub2-tools",
+            "pacman": "pacman -S --noconfirm grub",
+            "zypper": "zypper install -y grub2",
         },
         "macos": None,
     },
@@ -118,7 +107,7 @@ def get_linux_distro() -> str:
     return "apt"  # default
 
 
-def get_install_command(tool_name: str) -> str | None:
+def get_install_command(tool_name: str) -> Optional[str]:
     """Get the install command for a tool on the current platform."""
     system = platform.system().lower()
     tool_info = TOOLS.get(tool_name, {})
@@ -130,6 +119,11 @@ def get_install_command(tool_name: str) -> str | None:
         distro = get_linux_distro()
         return linux_info.get(distro, linux_info.get("apt"))
     return None
+
+
+def _has_grub_set_default() -> bool:
+    """Check for grub-set-default or its Fedora/RHEL name."""
+    return check_tool("grub-set-default") or check_tool("grub2-set-default")
 
 
 def check_missing_tools(mode: str) -> list:
@@ -147,11 +141,12 @@ def check_missing_tools(mode: str) -> list:
         elif system == "darwin":
             pass  # macOS uses bless (built-in)
     else:  # legacy
-        if system == "linux":
-            if not check_tool("grub-set-default"):
+        if system == "windows":
+            if not check_tool("bcdedit"):
+                missing.append("bcdedit")
+        elif system == "linux":
+            if not _has_grub_set_default():
                 missing.append("grub-set-default")
-            if not check_tool("update-grub"):
-                missing.append("update-grub")
 
     return missing
 
@@ -260,7 +255,13 @@ def check_and_install(mode: str) -> bool:
     show_install_guide(missing, mode)
 
     # Re-check after attempted installs
-    still_missing = [t for t in missing if not check_tool(t)]
+    still_missing = []
+    for tool in missing:
+        if tool == "grub-set-default":
+            if not _has_grub_set_default():
+                still_missing.append(tool)
+        elif not check_tool(tool):
+            still_missing.append(tool)
     if still_missing:
         print(f"  [FAIL] Still missing: {', '.join(still_missing)}")
         return False
