@@ -3,22 +3,31 @@ import os
 import platform
 import sys
 
+try:
+    from . import __version__
+except ImportError:
+    __version__ = "0.1.0-alpha"
+
+
+# Only emit ANSI escapes when the output is an interactive terminal.
+_COLORS_ENABLED = sys.stdout.isatty()
+
 
 # ANSI color codes
 class Colors:
-    RESET = "\033[0m"
-    BOLD = "\033[1m"
-    DIM = "\033[2m"
-    RED = "\033[91m"
-    GREEN = "\033[92m"
-    YELLOW = "\033[93m"
-    BLUE = "\033[94m"
-    MAGENTA = "\033[95m"
-    CYAN = "\033[96m"
-    WHITE = "\033[97m"
-    BG_BLUE = "\033[44m"
-    BG_GREEN = "\033[42m"
-    BG_RED = "\033[41m"
+    RESET = "\033[0m" if _COLORS_ENABLED else ""
+    BOLD = "\033[1m" if _COLORS_ENABLED else ""
+    DIM = "\033[2m" if _COLORS_ENABLED else ""
+    RED = "\033[91m" if _COLORS_ENABLED else ""
+    GREEN = "\033[92m" if _COLORS_ENABLED else ""
+    YELLOW = "\033[93m" if _COLORS_ENABLED else ""
+    BLUE = "\033[94m" if _COLORS_ENABLED else ""
+    MAGENTA = "\033[95m" if _COLORS_ENABLED else ""
+    CYAN = "\033[96m" if _COLORS_ENABLED else ""
+    WHITE = "\033[97m" if _COLORS_ENABLED else ""
+    BG_BLUE = "\033[44m" if _COLORS_ENABLED else ""
+    BG_GREEN = "\033[42m" if _COLORS_ENABLED else ""
+    BG_RED = "\033[41m" if _COLORS_ENABLED else ""
 
 
 # Enable ANSI colors on Windows
@@ -46,19 +55,23 @@ def clear_screen():
 
 def print_banner():
     """Print the application banner."""
-    banner = r"""
-  +==============================================================+
-  |                                                              |
-  |     ____    ____  ____     ____   ____  ____    _   _        |
-  |    / ___|  |  _ \|  _ \   | __ ) | __ )|  _ \  | | | |       |
-  |    \___ \  | |_) | |_) |  |  _ \ |  _ \| |_) | | |_| |       |
-  |     ___) | |  __/|  __/   | |_) || |_) |  __/  |  _  |       |
-  |    |____/  |_|   |_|      |____/ |____/|_|     |_| |_|       |
-  |                                                              |
-  |         Cross-OS Boot Switcher v2.0                          |
-  |         UEFI & Legacy BIOS | Windows/Linux/macOS             |
-  +==============================================================+
-"""
+    title = f"         Cross-OS Boot Switcher v{__version__}"
+    subtitle = "         UEFI & Legacy BIOS | Windows/Linux/macOS"
+    banner = "\n".join([
+        "",
+        "  +==============================================================+",
+        "  |                                                              |",
+        r"  |     ____    ____  ____     ____   ____  ____    _   _        |",
+        r"  |    / ___|  |  _ \|  _ \   | __ ) | __ )|  _ \  | | | |       |",
+        r"  |    \___ \  | |_) | |_) |  |  _ \ |  _ \| |_) | | |_| |       |",
+        r"  |     ___) | |  __/|  __/   | |_) || |_) |  __/  |  _  |       |",
+        r"  |    |____/  |_|   |_|      |____/ |____/|_|     |_| |_|       |",
+        "  |                                                              |",
+        "  |" + f"{title:<62}" + "|",
+        "  |" + f"{subtitle:<62}" + "|",
+        "  +==============================================================+",
+        "",
+    ])
     print(Colors.CYAN + banner + Colors.RESET)
 
 
@@ -121,14 +134,16 @@ def print_entry(index: int, name: str, guid: str, disk: str = ""):
     elif "windows" in name.lower():
         name_color = Colors.BLUE
 
-    print(f"  {Colors.BOLD}{index:2d}.{Colors.RESET} {name_color}{name:<35}{Colors.RESET} {Colors.DIM}[{guid}]{Colors.RESET}  {Colors.YELLOW}{disk}{Colors.RESET}")
+    display_name = name if len(name) <= 35 else name[:32] + "..."
+    print(f"  {Colors.BOLD}{index:2d}.{Colors.RESET} {name_color}{display_name:<35}{Colors.RESET} {Colors.DIM}[{guid}]{Colors.RESET}  {Colors.YELLOW}{disk}{Colors.RESET}")
 
 
 def print_progress(current: int, total: int, label: str = ""):
     """Print a progress bar."""
     bar_width = 40
     filled = int(bar_width * current / total) if total > 0 else 0
-    bar = "█" * filled + "░" * (bar_width - filled)
+    filled_char, empty_char = ("█", "░") if _COLORS_ENABLED else ("#", "-")
+    bar = filled_char * filled + empty_char * (bar_width - filled)
     percent = int(100 * current / total) if total > 0 else 0
     print(f"\r  {Colors.CYAN}[{bar}]{Colors.RESET} {percent:3d}% {label}", end="", flush=True)
     if current >= total:
@@ -183,7 +198,7 @@ def print_footer():
     """Print footer."""
     print()
     print(Colors.DIM + "  " + "-" * 62 + Colors.RESET)
-    print(Colors.DIM + "  FlipBoot v2.0 | Cross-OS Boot Switcher" + Colors.RESET)
+    print(Colors.DIM + f"  FlipBoot v{__version__} | Cross-OS Boot Switcher" + Colors.RESET)
     print(Colors.DIM + "  " + "-" * 62 + Colors.RESET)
     print()
 
