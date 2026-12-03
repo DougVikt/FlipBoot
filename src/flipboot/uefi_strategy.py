@@ -209,13 +209,14 @@ def _parse_efibootmgr_output(output: str) -> list:
     """Parse efibootmgr output, keeping only the entry label."""
     entries = []
     for line in output.splitlines():
-        match = re.match(r"Boot([0-9A-Fa-f]+)\*?\s+(.+)", line)
+        match = re.match(r"Boot([0-9A-Fa-f]+)(\*?)\s+(.+)", line)
         if not match:
             continue
 
-        num = match.group(1)
+        num = match.group(1).upper().zfill(4)
+        active = match.group(2) == "*"
         # efibootmgr separates the label from the device path with a tab.
-        name = match.group(2).split("\t", 1)[0].strip()
+        name = match.group(3).split("\t", 1)[0].strip()
         if not _is_real_os_entry(name, f"Boot{num}", line):
             continue
 
@@ -223,6 +224,7 @@ def _parse_efibootmgr_output(output: str) -> list:
             "name": _clean_os_name(name),
             "guid": f"Boot{num}",
             "disk": "EFI",
+            "active": active,
             "raw": line,
             "type": "efi",
         })
@@ -599,6 +601,33 @@ def _select_linux_uefi_entry(entries: list, target: str, entry_id: str = None):
     return None
 
 
+def _run_efibootmgr_write(args: list):
+    """Run a write operation through efibootmgr, elevating if needed."""
+    cmd = ["efibootmgr"] + list(args)
+    if os.geteuid() != 0:
+        cmd = ["sudo"] + cmd
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+
+
+def _read_linux_boot_order():
+    """Read the current BootOrder, or None if it cannot be read."""
+    try:
+        result = subprocess.run(
+            ["efibootmgr"],
+            capture_output=True, text=True, timeout=30,
+        )
+    except Exception:
+        return None
+
+    if result.returncode != 0 or not result.stdout:
+        return None
+
+    match = re.search(r"BootOrder:\s*([0-9A-Fa-f,]+)", result.stdout)
+    if not match:
+        return None
+    return [item.upper().zfill(4) for item in match.group(1).split(",") if item]
+
+
 def _switch_linux_uefi(target: str, reboot: bool, entry_id: str = None) -> bool:
     """Use efibootmgr to change UEFI boot order on Linux."""
     print("  [*] Reading UEFI boot entries...")
@@ -634,30 +663,50 @@ def _switch_linux_uefi(target: str, reboot: bool, entry_id: str = None) -> bool:
     matched_name = selected["name"]
     print(f"  Found entry: {matched_name} (Boot{boot_num})")
 
+    if not selected.get("active"):
+        # An inactive entry is skipped by the firmware even when it is first in
+        # BootOrder, so activate the entry the user explicitly selected.
+        print(f"  [*] Activating inactive entry {selected['guid']}...")
+        try:
+            activate = _run_efibootmgr_write(["-b", boot_num, "-a"])
+        except Exception as e:
+            print(f"  ERROR: Failed to activate {selected['guid']}: {e}")
+            return False
+        if activate.returncode != 0:
+            print(f"  ERROR: Failed to activate {selected['guid']}: "
+                  f"{activate.stderr or activate.stdout}")
+            return False
+
     order_match = re.search(r"BootOrder:\s*([0-9A-Fa-f,]+)", output)
     if not order_match:
         print("  ERROR: Could not parse BootOrder.")
         return False
 
-    current_order = order_match.group(1).split(",")
-    new_order = [boot_num] + [b for b in current_order if b != boot_num]
+    current_order = [item.upper().zfill(4) for item in order_match.group(1).split(",") if item]
+    new_order = [boot_num]
+    for item in current_order:
+        if item != boot_num and item not in new_order:
+            new_order.append(item)
     new_order_str = ",".join(new_order)
 
     print("  [*] Setting as first boot entry...")
-    efibootmgr_cmd = ["efibootmgr", "-o", new_order_str]
-    if os.geteuid() != 0:
-        efibootmgr_cmd = ["sudo"] + efibootmgr_cmd
     try:
-        result = subprocess.run(
-            efibootmgr_cmd,
-            capture_output=True, text=True, timeout=30,
-        )
+        result = _run_efibootmgr_write(["-o", new_order_str])
     except Exception as e:
         print(f"  ERROR: {e}")
         return False
 
     if result.returncode != 0:
-        print(f"  ERROR: Failed to set boot order: {result.stderr}")
+        print(f"  ERROR: Failed to set boot order: {result.stderr or result.stdout}")
+        return False
+
+    # Verify that the firmware really accepted the new order.  Some firmware
+    # reports success but keeps the previous BootOrder.
+    verified_order = _read_linux_boot_order()
+    if verified_order and verified_order[0] != boot_num:
+        print("  ERROR: The firmware did not apply the new boot order.")
+        print(f"         Current first entry: Boot{verified_order[0]}")
+        print("         The selected entry is Boot{0}. Use the UEFI setup to change it.".format(boot_num))
         return False
 
     print("  OK! Next boot will be the selected OS.")

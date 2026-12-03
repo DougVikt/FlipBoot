@@ -3,7 +3,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="flipboot",
-    version="0.1.6-alpha",
+    version="0.1.7-alpha",
     description="Cross-platform, cross-OS boot switcher for UEFI and Legacy BIOS",
     long_description=open("README.md", encoding="utf-8").read(),
     long_description_content_type="text/markdown",

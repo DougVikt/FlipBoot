@@ -105,6 +105,14 @@ EFI_DUPLICATES = (
     "Boot0006  Windows Boot Manager\n"
 )
 
+EFI_DUPLICATES_AFTER_BOOT0006 = EFI_DUPLICATES.replace(
+    "BootOrder: 0004,0001,0006,0000",
+    "BootOrder: 0006,0004,0001,0000",
+).replace(
+    "Boot0006  Windows Boot Manager",
+    "Boot0006* Windows Boot Manager",
+)
+
 GRUB_CFG = """
 menuentry 'Ubuntu' --class ubuntu {
     linux /boot/vmlinuz
@@ -196,7 +204,9 @@ def test_linux_uefi_switch_uses_selected_entry(monkeypatch):
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
         if cmd == ["efibootmgr"]:
-            return _Result(EFI_DUPLICATES)
+            if calls.count(["efibootmgr"]) == 1:
+                return _Result(EFI_DUPLICATES)
+            return _Result(EFI_DUPLICATES_AFTER_BOOT0006)
         return _Result("")
 
     monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
@@ -205,7 +215,22 @@ def test_linux_uefi_switch_uses_selected_entry(monkeypatch):
     assert uefi_strategy._switch_linux_uefi(
         "Windows Boot Manager", reboot=False, entry_id="Boot0006"
     )
+    assert ["efibootmgr", "-b", "0006", "-a"] in calls
     assert ["efibootmgr", "-o", "0006,0004,0001,0000"] in calls
+
+
+def test_linux_uefi_switch_rejects_unapplied_order(monkeypatch):
+    def fake_run(cmd, **kwargs):
+        if cmd == ["efibootmgr"]:
+            return _Result(EFI_DUPLICATES)
+        return _Result("")
+
+    monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
+    monkeypatch.setattr(uefi_strategy.os, "geteuid", lambda: 0)
+
+    assert not uefi_strategy._switch_linux_uefi(
+        "Windows Boot Manager", reboot=False, entry_id="Boot0001"
+    )
 
 
 def test_list_windows_uefi_entries(monkeypatch):
