@@ -54,6 +54,21 @@ Aplicativo de Firmware (101fffff)
 ---------------------------------
 identificador           {uefi-os-guid}
 description             UEFI OS
+
+Aplicativo de Firmware (101fffff)
+---------------------------------
+identificador           {cd-guid}
+description             UEFI:CD/DVD Drive
+
+Aplicativo de Firmware (101fffff)
+---------------------------------
+identificador           {removable-guid}
+description             UEFI:Removable Device
+
+Aplicativo de Firmware (101fffff)
+---------------------------------
+identificador           {network-guid}
+description             UEFI:Network Device
 """
 
 EFI_OUTPUT = (
@@ -111,6 +126,9 @@ def test_os_entry_filtering():
     assert uefi_strategy._is_real_os_entry("Windows 11", "{guid}", "")
     assert uefi_strategy._is_real_os_entry("NixOS 24.11", "{guid}", "")
     assert not uefi_strategy._is_real_os_entry("UEFI OS", "{guid}", "")
+    assert not uefi_strategy._is_real_os_entry("UEFI:CD/DVD Drive", "{guid}", "")
+    assert not uefi_strategy._is_real_os_entry("UEFI:Removable Device", "{guid}", "")
+    assert not uefi_strategy._is_real_os_entry("UEFI:Network Device", "{guid}", "")
     assert not uefi_strategy._is_real_os_entry("Unknown", "{guid}", "")
     assert not uefi_strategy._is_real_os_entry("ST500LM034-2GH17A 3202", "{guid}", "")
 

@@ -15,6 +15,10 @@ _SKIP_NAMES = [
     "uefi os",
     "aplicativo de firmware",
     "firmware application",
+    "cd/dvd",
+    "removable device",
+    "network device",
+    "efi shell",
     "unknown",
 ]
 

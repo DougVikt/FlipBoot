@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows UEFI switching now changes the firmware order in `{fwbootmgr}` instead of the Windows Boot Manager menu
 - Windows-to-Windows switching now makes Windows Boot Manager first in the firmware order
 - Stale firmware entries left in the Windows boot menu by older versions are removed automatically
+- Generic firmware device entries (CD/DVD, removable, network) are hidden from the boot list
 
 ### Known Issues
 - Legacy BIOS on Windows with third-party Linux loaders may still require EasyBCD
