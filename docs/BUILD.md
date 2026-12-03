@@ -57,7 +57,7 @@ python3 build.py --clean
 
 For building on all platforms simultaneously, use GitHub Actions:
 
-1. Push a tag: `git tag v0.1.2-alpha && git push origin v0.1.2-alpha`
+1. Push a tag: `git tag v0.1.5-alpha && git push origin v0.1.5-alpha`
 2. GitHub Actions will build for Windows, Linux, and macOS
 3. Download artifacts from the Actions tab
 4. Release will be created automatically (as draft)

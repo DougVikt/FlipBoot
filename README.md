@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![FlipBoot Banner](https://img.shields.io/badge/FlipBoot-v0.1.2--alpha-blue?style=for-the-badge)
+![FlipBoot Banner](https://img.shields.io/badge/FlipBoot-v0.1.5--alpha-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-green?style=for-the-badge)
 ![Python](https://img.shields.io/badge/Python-3.8%2B-yellow?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-orange?style=for-the-badge)
@@ -212,7 +212,7 @@ python src/flipboot/security.py --verify
   |           |_|   |_|_| .__/|____/ \___/ \___/ \__|            |
   |                     |_|                                      |
   |                                                              |
-  |        FlipBoot - Cross-OS Boot Switcher v0.1.2-alpha        |
+  |        FlipBoot - Cross-OS Boot Switcher v0.1.5-alpha        |
   |           UEFI & Legacy BIOS | Windows/Linux/macOS           |
   +==============================================================+
 ```
