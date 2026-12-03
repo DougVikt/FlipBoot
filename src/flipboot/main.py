@@ -192,6 +192,7 @@ def main():
         sys.exit(0)
 
     # Interactive menu (unless --target provided)
+    entry_id = None
     if args.target:
         target = args.target
         windows_to_windows = args.windows_to_windows
@@ -223,6 +224,9 @@ def main():
                 if 0 <= idx < len(entries):
                     selected = entries[idx]
                     target = selected["name"]
+                    # Keep the exact firmware entry ID so duplicate labels
+                    # are not resolved to the wrong firmware option.
+                    entry_id = selected.get("guid")
                     # Auto-detect windows-to-windows
                     windows_to_windows = selected.get("type") == "windows_bcd"
 
@@ -245,6 +249,7 @@ def main():
             target=target,
             reboot=reboot,
             windows_to_windows=windows_to_windows,
+            entry_id=entry_id,
         )
     else:
         print_step(f"Switching to: {target}", "info")

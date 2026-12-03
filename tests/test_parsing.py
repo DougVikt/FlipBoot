@@ -95,6 +95,16 @@ EFI_OUTPUT = (
     "Boot0002* UEFI OS\tHD(1,GPT,ghi)/File(\\EFI\\BOOT\\BOOTX64.EFI)\n"
 )
 
+# Firmware with three entries sharing the same label.
+EFI_DUPLICATES = (
+    "BootCurrent: 0004\n"
+    "BootOrder: 0004,0001,0006,0000\n"
+    "Boot0000* Windows Boot Manager\n"
+    "Boot0001* Windows Boot Manager\n"
+    "Boot0004* kali\n"
+    "Boot0006  Windows Boot Manager\n"
+)
+
 GRUB_CFG = """
 menuentry 'Ubuntu' --class ubuntu {
     linux /boot/vmlinuz
@@ -167,6 +177,35 @@ def test_parse_efibootmgr_output():
         ("Boot0000", "Windows Boot Manager"),
         ("Boot0001", "ubuntu"),
     ]
+
+
+def test_linux_uefi_selects_the_exact_duplicate_entry():
+    entries = uefi_strategy._parse_efibootmgr_output(EFI_DUPLICATES)
+
+    assert uefi_strategy._select_linux_uefi_entry(
+        entries, "Windows Boot Manager", "Boot0001"
+    )["guid"] == "Boot0001"
+    assert uefi_strategy._select_linux_uefi_entry(
+        entries, "Windows Boot Manager", "Boot0006"
+    )["guid"] == "Boot0006"
+
+
+def test_linux_uefi_switch_uses_selected_entry(monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd == ["efibootmgr"]:
+            return _Result(EFI_DUPLICATES)
+        return _Result("")
+
+    monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
+    monkeypatch.setattr(uefi_strategy.os, "geteuid", lambda: 0)
+
+    assert uefi_strategy._switch_linux_uefi(
+        "Windows Boot Manager", reboot=False, entry_id="Boot0006"
+    )
+    assert ["efibootmgr", "-o", "0006,0004,0001,0000"] in calls
 
 
 def test_list_windows_uefi_entries(monkeypatch):

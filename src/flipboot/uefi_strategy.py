@@ -29,6 +29,16 @@ _SKIP_NAMES = [
 _IDENTIFIER_RE = re.compile(r"(?:identifier|identificador)\s+(\{[a-zA-Z0-9-]+\})", re.IGNORECASE)
 
 
+def _normalize_boot_id(value: str):
+    """Return a canonical Boot#### ID, or None if value is not one."""
+    if not value:
+        return None
+    match = re.fullmatch(r"(?:Boot)?([0-9A-Fa-f]{4})", value.strip(), re.IGNORECASE)
+    if not match:
+        return None
+    return f"Boot{match.group(1).upper()}"
+
+
 def _parse_bcd_blocks(output: str) -> list:
     """Parse bcdedit output into blocks with guid, description, lines and text."""
     blocks = re.split(r"\r?\n\s*\r?\n", output)
@@ -329,14 +339,19 @@ def list_boot_entries_uefi() -> list:
     return entries
 
 
-def switch_boot_uefi(target: str, reboot: bool = False, windows_to_windows: bool = False) -> bool:
-    """Switch the next boot to target OS on a UEFI system."""
+def switch_boot_uefi(target: str, reboot: bool = False, windows_to_windows: bool = False,
+                     entry_id: str = None) -> bool:
+    """Switch the next boot to target OS on a UEFI system.
+
+    entry_id is the exact Linux firmware entry selected in the menu (Boot####).
+    It disambiguates duplicate labels; other platforms ignore it.
+    """
     system = platform.system().lower()
 
     if system == "windows":
         return _switch_windows_uefi(target, reboot, windows_to_windows)
     elif system == "linux":
-        return _switch_linux_uefi(target, reboot)
+        return _switch_linux_uefi(target, reboot, entry_id)
     elif system == "darwin":
         return _switch_macos_uefi(target, reboot)
     else:
@@ -566,7 +581,25 @@ def _switch_windows_to_windows(target: str, reboot: bool) -> bool:
     return True
 
 
-def _switch_linux_uefi(target: str, reboot: bool) -> bool:
+def _select_linux_uefi_entry(entries: list, target: str, entry_id: str = None):
+    """Select the exact menu entry, falling back to a name match."""
+    exact = _normalize_boot_id(entry_id) or _normalize_boot_id(target)
+    if exact:
+        for entry in entries:
+            if entry["guid"].upper() == exact.upper():
+                return entry
+        return None
+
+    target_normalized = " ".join((target or "").lower().split())
+    if not target_normalized:
+        return None
+    for entry in entries:
+        if target_normalized in entry["name"].lower():
+            return entry
+    return None
+
+
+def _switch_linux_uefi(target: str, reboot: bool, entry_id: str = None) -> bool:
     """Use efibootmgr to change UEFI boot order on Linux."""
     print("  [*] Reading UEFI boot entries...")
 
@@ -587,25 +620,18 @@ def _switch_linux_uefi(target: str, reboot: bool) -> bool:
         return False
 
     output = result.stdout
-    boot_num = None
-    matched_name = None
+    entries = _parse_efibootmgr_output(output)
+    selected = _select_linux_uefi_entry(entries, target, entry_id)
 
-    for line in output.splitlines():
-        m = re.match(r"Boot([0-9A-Fa-f]+)\*?\s+(.+)", line)
-        if not m:
-            continue
-        name = m.group(2).split("\t", 1)[0].strip()
-        if target.lower() in name.lower() or target.lower() in _clean_os_name(name).lower():
-            boot_num = m.group(1)
-            matched_name = _clean_os_name(name)
-            break
-
-    if not boot_num:
+    if not selected:
         print(f"  ERROR: No boot entry matching '{target}' found.")
         print("  Available entries:")
-        print(output)
+        for entry in entries:
+            print(f"    - {entry['guid']} : {entry['name']}")
         return False
 
+    boot_num = selected["guid"][4:]
+    matched_name = selected["name"]
     print(f"  Found entry: {matched_name} (Boot{boot_num})")
 
     order_match = re.search(r"BootOrder:\s*([0-9A-Fa-f,]+)", output)
