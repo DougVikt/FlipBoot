@@ -219,9 +219,9 @@ python src/flipboot/security.py --verify
 
 ### Boot Entries Menu
 ```
-   1. kali                               [{cec69539-abcb-11f1-9416-806e6f6e6963}]  Firmware
+   1. kali                               [{kali-guid}]  Firmware
    2. Windows 11                         [{current}]  BCD store
-   3. Ubuntu                             [{a53deeb4-a61d-11f1-9414-988389c9cef2}]  Firmware
+   3. Ubuntu                             [{ubuntu-guid}]  Firmware
 ```
 
 ### Success Output
