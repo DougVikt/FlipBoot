@@ -114,6 +114,30 @@ def _remove_stale_windows_menu_entry(guid: str) -> None:
         print("  [*] Removed an invalid firmware entry from the Windows boot menu.")
 
 
+def _read_firmware_displayorder() -> list:
+    """Return the current firmware boot order, or an empty list on failure."""
+    try:
+        result = subprocess.run(
+            ["bcdedit", "/enum", "{fwbootmgr}"],
+            capture_output=True, text=True, timeout=30,
+        )
+    except Exception:
+        return []
+
+    if not result.stdout:
+        return []
+
+    return _parse_displayorder(result.stdout)
+
+
+def _firmware_order_starts_with(guid: str):
+    """Return True/False for a readable order, or None if it cannot be read."""
+    display_order = _read_firmware_displayorder()
+    if not display_order:
+        return None
+    return display_order[0].lower() == guid.lower()
+
+
 def _is_real_os_entry(name: str, guid: str, block: str, skip_manager_names: bool = False) -> bool:
     """Check if an entry represents an actual OS installation."""
     name_lower = name.lower().strip()
@@ -400,7 +424,11 @@ def _switch_windows_uefi(target: str, reboot: bool, windows_to_windows: bool) ->
         print(f"  ERROR: {e}")
         return False
 
-    if result.returncode != 0:
+    # Some firmware returns a benign "device does not exist" message with a
+    # nonzero exit code even though the new order was written.  Verify the
+    # resulting order instead of trusting the exit code alone.
+    order_check = _firmware_order_starts_with(guid)
+    if order_check is False or (order_check is None and result.returncode != 0):
         print(f"  ERROR: Failed to set firmware boot order: {result.stderr or result.stdout}")
         return False
 
@@ -518,7 +546,8 @@ def _switch_windows_to_windows(target: str, reboot: bool) -> bool:
         print(f"  ERROR: {e}")
         return False
 
-    if result.returncode != 0:
+    order_check = _firmware_order_starts_with("{bootmgr}")
+    if order_check is False or (order_check is None and result.returncode != 0):
         print(f"  ERROR: Failed to set firmware boot order: {result.stderr or result.stdout}")
         return False
 

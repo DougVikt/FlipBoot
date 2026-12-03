@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows-to-Windows switching now makes Windows Boot Manager first in the firmware order
 - Stale firmware entries left in the Windows boot menu by older versions are removed automatically
 - Generic firmware device entries (CD/DVD, removable, network) are hidden from the boot list
+- Firmware boot-order changes are verified by reading the resulting order, so benign `bcdedit` warnings no longer abort the switch
+- The executable now waits for Enter on errors so the message stays visible
 
 ### Known Issues
 - Legacy BIOS on Windows with third-party Linux loaders may still require EasyBCD

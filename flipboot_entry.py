@@ -17,5 +17,28 @@ if getattr(sys, "frozen", False):
 
 from flipboot.main import main
 
+
+def _pause_after_error():
+    """Keep the console window open on errors when running as an executable."""
+    if not getattr(sys, "frozen", False):
+        return
+    if not sys.stdin or not sys.stdin.isatty():
+        return
+    try:
+        input("\nPress Enter to close...")
+    except (EOFError, KeyboardInterrupt):
+        pass
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit as exc:
+        if exc.code not in (0, None):
+            _pause_after_error()
+        raise
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        _pause_after_error()
+        raise

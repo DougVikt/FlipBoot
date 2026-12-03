@@ -71,6 +71,22 @@ identificador           {network-guid}
 description             UEFI:Network Device
 """
 
+FWBOOTMGR_KALI_FIRST = """Gerenciador de Inicialização de Firmware
+----------------------------------------
+identificador           {fwbootmgr}
+displayorder            {kali-guid}
+                        {bootmgr}
+timeout                 0
+"""
+
+FWBOOTMGR_WINDOWS_FIRST = """Gerenciador de Inicialização de Firmware
+----------------------------------------
+identificador           {fwbootmgr}
+displayorder            {bootmgr}
+                        {kali-guid}
+timeout                 0
+"""
+
 EFI_OUTPUT = (
     "BootCurrent: 0001\n"
     "BootOrder: 0001,0000\n"
@@ -94,10 +110,10 @@ menuentry 'Windows Boot Manager (on /dev/sda1)' {
 
 
 class _Result:
-    def __init__(self, stdout):
+    def __init__(self, stdout, returncode=0, stderr=""):
         self.stdout = stdout
-        self.stderr = ""
-        self.returncode = 0
+        self.stderr = stderr
+        self.returncode = returncode
 
 
 def test_parse_bcd_blocks_supports_english_and_portuguese():
@@ -178,8 +194,22 @@ def test_windows_to_windows_matches_cleaned_name(monkeypatch):
 
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
-        if tuple(cmd) == ("bcdedit", "/enum"):
+        command = tuple(cmd)
+        if command == ("bcdedit", "/enum"):
             return _Result(BCD_STORE)
+        if command == ("bcdedit", "/enum", "{fwbootmgr}"):
+            return _Result(FWBOOTMGR_WINDOWS_FIRST)
+        if command == (
+            "bcdedit",
+            "/set",
+            "{fwbootmgr}",
+            "displayorder",
+            "{bootmgr}",
+            "/addfirst",
+        ):
+            # Some firmware reports a benign warning with exit code 1 even
+            # though the order was updated.
+            return _Result("", returncode=1, stderr="device does not exist")
         return _Result("")
 
     monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
@@ -201,10 +231,22 @@ def test_windows_firmware_switch_targets_firmware_boot_manager(monkeypatch):
 
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
-        if tuple(cmd) == ("bcdedit", "/enum", "firmware"):
+        command = tuple(cmd)
+        if command == ("bcdedit", "/enum", "firmware"):
             return _Result(BCD_FIRMWARE)
-        if tuple(cmd) == ("bcdedit", "/enum", "{bootmgr}"):
+        if command == ("bcdedit", "/enum", "{fwbootmgr}"):
+            return _Result(FWBOOTMGR_KALI_FIRST)
+        if command == ("bcdedit", "/enum", "{bootmgr}"):
             return _Result(BCD_STORE)
+        if command == (
+            "bcdedit",
+            "/set",
+            "{fwbootmgr}",
+            "displayorder",
+            "{kali-guid}",
+            "/addfirst",
+        ):
+            return _Result("", returncode=1, stderr="device does not exist")
         return _Result("")
 
     monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
@@ -222,14 +264,46 @@ def test_windows_firmware_switch_targets_firmware_boot_manager(monkeypatch):
     assert ["bcdedit", "/displayorder", "{kali-guid}", "/addfirst"] not in calls
 
 
+def test_windows_firmware_switch_rejects_unchanged_order(monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        command = tuple(cmd)
+        if command == ("bcdedit", "/enum", "firmware"):
+            return _Result(BCD_FIRMWARE)
+        if command == ("bcdedit", "/enum", "{fwbootmgr}"):
+            return _Result(FWBOOTMGR_WINDOWS_FIRST)
+        if command == (
+            "bcdedit",
+            "/set",
+            "{fwbootmgr}",
+            "displayorder",
+            "{kali-guid}",
+            "/addfirst",
+        ):
+            return _Result("", returncode=1, stderr="device does not exist")
+        return _Result("")
+
+    monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
+
+    assert not uefi_strategy._switch_windows_uefi(
+        "kali", reboot=False, windows_to_windows=False
+    )
+    assert ["bcdedit", "/displayorder", "{kali-guid}", "/remove"] not in calls
+
+
 def test_windows_firmware_switch_cleans_stale_menu_entry(monkeypatch):
     calls = []
 
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
-        if tuple(cmd) == ("bcdedit", "/enum", "firmware"):
+        command = tuple(cmd)
+        if command == ("bcdedit", "/enum", "firmware"):
             return _Result(BCD_FIRMWARE)
-        if tuple(cmd) == ("bcdedit", "/enum", "{bootmgr}"):
+        if command == ("bcdedit", "/enum", "{fwbootmgr}"):
+            return _Result(FWBOOTMGR_KALI_FIRST)
+        if command == ("bcdedit", "/enum", "{bootmgr}"):
             return _Result(BCD_STORE_STALE)
         return _Result("")
 
