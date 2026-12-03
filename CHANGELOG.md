@@ -5,6 +5,26 @@ All notable changes to FlipBoot will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2-alpha] - 2026-12-03
+
+### Fixed
+- Windows UEFI switching now changes the firmware order in `{fwbootmgr}` instead of the Windows Boot Manager menu
+- Windows-to-Windows switching now makes Windows Boot Manager first in the firmware order
+- Stale firmware entries left in the Windows boot menu by older versions are removed automatically
+
+### Known Issues
+- Legacy BIOS on Windows with third-party Linux loaders may still require EasyBCD
+- macOS boot switching requires manual configuration
+- Some non-ASCII characters in boot entry names may display incorrectly
+- Systems using the Boot Loader Specification (BLS) may not expose GRUB entries
+
+### Planned for 0.1.3-alpha
+- Improved filtering of boot entries
+- Better error messages and recovery
+- More unit tests for platform-specific parsing
+- CI/CD pipeline improvements
+- Signed release binaries
+
 ## [0.1.1-alpha] - 2026-12-01
 
 ### Added
@@ -35,13 +55,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - macOS boot switching requires manual configuration
 - Some non-ASCII characters in boot entry names may display incorrectly
 - Systems using the Boot Loader Specification (BLS) may not expose GRUB entries
-
-### Planned for 0.1.2-alpha
-- Improved filtering of boot entries
-- Better error messages and recovery
-- More unit tests for platform-specific parsing
-- CI/CD pipeline improvements
-- Signed release binaries
 
 ## [0.1.0-alpha] - 2026-11-21
 

@@ -54,6 +54,62 @@ def _parse_bcd_blocks(output: str) -> list:
     return parsed
 
 
+def _parse_displayorder(output: str) -> list:
+    """Extract the GUID list from the first displayorder field in bcdedit output."""
+    order = []
+    collecting = False
+
+    for line in output.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+
+        lowered = stripped.lower()
+        if lowered.startswith(("displayorder", "ordem de exibição", "ordem de exibicao")):
+            collecting = True
+            parts = stripped.split(None, 1)
+            value = parts[1] if len(parts) > 1 else ""
+            order.extend(re.findall(r"\{[^}]+\}", value))
+            continue
+
+        if collecting:
+            if stripped.startswith("{"):
+                order.extend(re.findall(r"\{[^}]+\}", stripped))
+            else:
+                collecting = False
+
+    return order
+
+
+def _remove_stale_windows_menu_entry(guid: str) -> None:
+    """Remove a firmware GUID that older FlipBoot versions put in {bootmgr}."""
+    try:
+        result = subprocess.run(
+            ["bcdedit", "/enum", "{bootmgr}"],
+            capture_output=True, text=True, timeout=30,
+        )
+    except Exception:
+        return
+
+    if not result.stdout:
+        return
+
+    display_order = _parse_displayorder(result.stdout)
+    if not any(entry.lower() == guid.lower() for entry in display_order):
+        return
+
+    try:
+        result = subprocess.run(
+            ["bcdedit", "/displayorder", guid, "/remove"],
+            capture_output=True, text=True, timeout=30,
+        )
+    except Exception:
+        return
+
+    if result.returncode == 0:
+        print("  [*] Removed an invalid firmware entry from the Windows boot menu.")
+
+
 def _is_real_os_entry(name: str, guid: str, block: str, skip_manager_names: bool = False) -> bool:
     """Check if an entry represents an actual OS installation."""
     name_lower = name.lower().strip()
@@ -326,11 +382,14 @@ def _switch_windows_uefi(target: str, reboot: bool, windows_to_windows: bool) ->
 
     print(f"  Found entry: {matched_name or target} ({guid})")
 
-    # Set as first in displayorder
-    print("  [*] Setting as first boot entry...")
+    # The firmware boot order lives in {fwbootmgr}.  Calling /displayorder
+    # without that target edits the Windows Boot Manager menu instead: the
+    # firmware order stays unchanged and Windows tries to boot a firmware
+    # application that is not a valid BCD entry.
+    print("  [*] Setting as first firmware boot entry...")
     try:
         result = subprocess.run(
-            ["bcdedit", "/displayorder", guid, "/addfirst"],
+            ["bcdedit", "/set", "{fwbootmgr}", "displayorder", guid, "/addfirst"],
             capture_output=True, text=True, timeout=30,
         )
     except Exception as e:
@@ -338,8 +397,11 @@ def _switch_windows_uefi(target: str, reboot: bool, windows_to_windows: bool) ->
         return False
 
     if result.returncode != 0:
-        print(f"  ERROR: Failed to set boot order: {result.stderr or result.stdout}")
+        print(f"  ERROR: Failed to set firmware boot order: {result.stderr or result.stdout}")
         return False
+
+    # Repair the invalid entry left by older FlipBoot versions.
+    _remove_stale_windows_menu_entry(guid)
 
     print("  OK! Next boot will be the selected OS.")
     print()
@@ -437,6 +499,23 @@ def _switch_windows_to_windows(target: str, reboot: bool) -> bool:
 
     if result.returncode != 0:
         print(f"  ERROR: Failed to set default: {result.stderr or result.stdout}")
+        return False
+
+    # Selecting a BCD entry only changes what Windows Boot Manager loads.  The
+    # firmware must boot the Windows Boot Manager first for that choice to take
+    # effect, especially after a previous switch pointed the firmware at Linux.
+    print("  [*] Setting Windows Boot Manager as first firmware entry...")
+    try:
+        result = subprocess.run(
+            ["bcdedit", "/set", "{fwbootmgr}", "displayorder", "{bootmgr}", "/addfirst"],
+            capture_output=True, text=True, timeout=30,
+        )
+    except Exception as e:
+        print(f"  ERROR: {e}")
+        return False
+
+    if result.returncode != 0:
+        print(f"  ERROR: Failed to set firmware boot order: {result.stderr or result.stdout}")
         return False
 
     print("  OK! Next boot will be the selected OS.")

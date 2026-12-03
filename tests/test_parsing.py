@@ -20,6 +20,21 @@ path                    \\WINDOWS\\system32\\winload.efi
 description             Windows\xff11
 """
 
+BCD_STORE_STALE = """Gerenciador de Inicialização do Windows
+---------------------------------------
+identificador           {bootmgr}
+description             Windows Boot Manager
+displayorder            {kali-guid}
+                        {current}
+
+Carregador de Inicialização do Windows
+--------------------------------------
+identificador           {current}
+device                  partition=C:
+path                    \\WINDOWS\\system32\\winload.efi
+description             Windows\xff11
+"""
+
 BCD_FIRMWARE = """Gerenciador de Inicialização de Firmware
 ----------------------------------------
 identificador           {fwbootmgr}
@@ -77,6 +92,13 @@ def test_parse_bcd_blocks_supports_english_and_portuguese():
         blocks = uefi_strategy._parse_bcd_blocks(text)
         assert [block["guid"] for block in blocks] == ["{bootmgr}", "{current}"]
         assert blocks[1]["description"] == "Windows\xff11"
+
+
+def test_parse_displayorder():
+    assert uefi_strategy._parse_displayorder(BCD_STORE_STALE) == [
+        "{kali-guid}",
+        "{current}",
+    ]
 
 
 def test_clean_os_name():
@@ -146,21 +168,57 @@ def test_windows_to_windows_matches_cleaned_name(monkeypatch):
 
     assert uefi_strategy._switch_windows_to_windows("Windows 11", reboot=False)
     assert ["bcdedit", "/default", "{current}"] in calls
+    assert [
+        "bcdedit",
+        "/set",
+        "{fwbootmgr}",
+        "displayorder",
+        "{bootmgr}",
+        "/addfirst",
+    ] in calls
 
 
-def test_windows_firmware_switch_uses_displayorder(monkeypatch):
+def test_windows_firmware_switch_targets_firmware_boot_manager(monkeypatch):
     calls = []
 
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
         if tuple(cmd) == ("bcdedit", "/enum", "firmware"):
             return _Result(BCD_FIRMWARE)
+        if tuple(cmd) == ("bcdedit", "/enum", "{bootmgr}"):
+            return _Result(BCD_STORE)
         return _Result("")
 
     monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
 
     assert uefi_strategy._switch_windows_uefi("kali", reboot=False, windows_to_windows=False)
-    assert ["bcdedit", "/displayorder", "{kali-guid}", "/addfirst"] in calls
+    assert [
+        "bcdedit",
+        "/set",
+        "{fwbootmgr}",
+        "displayorder",
+        "{kali-guid}",
+        "/addfirst",
+    ] in calls
+    # Never put a firmware GUID in the Windows Boot Manager menu.
+    assert ["bcdedit", "/displayorder", "{kali-guid}", "/addfirst"] not in calls
+
+
+def test_windows_firmware_switch_cleans_stale_menu_entry(monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if tuple(cmd) == ("bcdedit", "/enum", "firmware"):
+            return _Result(BCD_FIRMWARE)
+        if tuple(cmd) == ("bcdedit", "/enum", "{bootmgr}"):
+            return _Result(BCD_STORE_STALE)
+        return _Result("")
+
+    monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
+
+    assert uefi_strategy._switch_windows_uefi("kali", reboot=False, windows_to_windows=False)
+    assert ["bcdedit", "/displayorder", "{kali-guid}", "/remove"] in calls
 
 
 def test_list_grub_entries(monkeypatch):

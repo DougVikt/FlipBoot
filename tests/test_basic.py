@@ -9,7 +9,7 @@ from flipboot import __version__
 
 def test_version():
     """Test that version is set correctly."""
-    assert __version__ == "0.1.1-alpha"
+    assert __version__ == "0.1.2-alpha"
 
 
 def test_imports():

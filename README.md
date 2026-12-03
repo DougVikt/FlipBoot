@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![FlipBoot Banner](https://img.shields.io/badge/FlipBoot-v0.1.1--alpha-blue?style=for-the-badge)
+![FlipBoot Banner](https://img.shields.io/badge/FlipBoot-v0.1.2--alpha-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-green?style=for-the-badge)
 ![Python](https://img.shields.io/badge/Python-3.8%2B-yellow?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-orange?style=for-the-badge)
@@ -41,7 +41,7 @@ FlipBoot is a powerful, user-friendly command-line tool designed to simplify the
 - **Practical Terminal UI** - Clear banners, status lines, and a numbered OS menu
 
 ### UEFI Support
-- **Windows**: Uses `bcdedit` for firmware boot order management
+- **Windows**: Uses `bcdedit` to change the `{fwbootmgr}` firmware boot order
 - **Linux**: Uses `efibootmgr` for UEFI boot entry management
 - **Windows-to-Windows**: Uses BCD store for switching between Windows versions
 - **Auto-tool detection**: Checks and installs missing tools automatically
@@ -212,7 +212,7 @@ python src/flipboot/security.py --verify
   |           |_|   |_|_| .__/|____/ \___/ \___/ \__|            |
   |                     |_|                                      |
   |                                                              |
-  |        FlipBoot - Cross-OS Boot Switcher v0.1.1-alpha        |
+  |        FlipBoot - Cross-OS Boot Switcher v0.1.2-alpha        |
   |           UEFI & Legacy BIOS | Windows/Linux/macOS           |
   +==============================================================+
 ```
