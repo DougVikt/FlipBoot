@@ -89,6 +89,19 @@ except ImportError:
                     print_warning, print_info, print_entry, print_footer, ask_yes_no)
 
 
+def _entry_detail(entry: dict) -> str:
+    """Describe the EFI entry enough to tell duplicate labels apart."""
+    if entry.get("type") != "efi":
+        return ""
+
+    parts = ["active" if entry.get("active") else "inactive"]
+    if entry.get("loader"):
+        parts.append(entry["loader"])
+    elif entry.get("disk") == "Firmware object":
+        parts.append("no EFI loader path")
+    return " | ".join(parts)
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="FlipBoot",
@@ -183,7 +196,29 @@ def main():
 
     # Display entries as numbered list
     for i, entry in enumerate(entries, 1):
-        print_entry(i, entry["name"], entry["guid"], entry.get("disk", ""))
+        print_entry(
+            i,
+            entry["name"],
+            entry["guid"],
+            entry.get("disk", ""),
+            _entry_detail(entry),
+        )
+
+    # Firmware frequently keeps several entries with the same label (for
+    # example stale and inactive "Windows Boot Manager" copies).  Warn when
+    # that happens so the user checks the Boot####/disk details.
+    names = {}
+    for entry in entries:
+        names[entry["name"]] = names.get(entry["name"], 0) + 1
+    duplicates = [name for name, count in names.items() if count > 1]
+    if duplicates:
+        print()
+        print_warning(
+            "Some entries share the same name: {0}. "
+            "Use the ID in brackets and the disk/loader line to choose the right one.".format(
+                ", ".join(repr(name) for name in duplicates)
+            )
+        )
     print()
 
     # --list only shows the entries and exits
@@ -225,7 +260,8 @@ def main():
                     selected = entries[idx]
                     target = selected["name"]
                     # Keep the exact firmware entry ID so duplicate labels
-                    # are not resolved to the wrong firmware option.
+                    # (e.g. three "Windows Boot Manager" entries) are not
+                    # resolved to the wrong firmware option.
                     entry_id = selected.get("guid")
                     # Auto-detect windows-to-windows
                     windows_to_windows = selected.get("type") == "windows_bcd"

@@ -87,27 +87,27 @@ displayorder            {bootmgr}
 timeout                 0
 """
 
+# Synthetic test data: these identifiers are not tied to any real machine.
+EFI_WINDOWS_GUID = "11111111-2222-4333-8444-555555555555"
+EFI_LINUX_GUID = "66666666-7777-4888-8999-aaaaaaaaaaaa"
+
 EFI_OUTPUT = (
-    "BootCurrent: 0001\n"
-    "BootOrder: 0001,0000\n"
-    "Boot0000* Windows Boot Manager\tHD(1,GPT,abc)/File(\\EFI\\Microsoft\\Boot\\bootmgfw.efi)\n"
-    "Boot0001* ubuntu\tHD(1,GPT,def)/File(\\EFI\\ubuntu\\shimx64.efi)\n"
-    "Boot0002* UEFI OS\tHD(1,GPT,ghi)/File(\\EFI\\BOOT\\BOOTX64.EFI)\n"
-)
-
-# Firmware with three entries sharing the same label.
-EFI_DUPLICATES = (
     "BootCurrent: 0004\n"
-    "BootOrder: 0004,0001,0006,0000\n"
-    "Boot0000* Windows Boot Manager\n"
-    "Boot0001* Windows Boot Manager\n"
-    "Boot0004* kali\n"
-    "Boot0006  Windows Boot Manager\n"
-)
+    "BootOrder: 0004,0001,0005,0006,0000\n"
+    "Boot0000* Windows Boot Manager\tVenHw(99e275e7-75a0-4b37-a2e6-c5385e6c00cb)57494e444f5753\n"
+    "Boot0001* Windows Boot Manager\tHD(1,GPT,{0},0x800,0x32000)/\\EFI\\MICROSOFT\\BOOT\\BOOTMGFW.EFI0000424f\n"
+    "Boot0004* kali\tHD(1,GPT,{1},0x800,0x16d800)/\\EFI\\KALI\\GRUBX64.EFI\n"
+    "Boot0005  UEFI OS\tHD(1,GPT,{1},0x800,0x16d800)/\\EFI\\BOOT\\BOOTX64.EFI0000424f\n"
+    "Boot0006  Windows Boot Manager\tHD(1,GPT,{0},0x800,0x32000)/\\EFI\\MICROSOFT\\BOOT\\BOOTMGFW.EFI0000424f\n"
+).format(EFI_WINDOWS_GUID, EFI_LINUX_GUID)
 
-EFI_DUPLICATES_AFTER_BOOT0006 = EFI_DUPLICATES.replace(
-    "BootOrder: 0004,0001,0006,0000",
-    "BootOrder: 0006,0004,0001,0000",
+EFI_OUTPUT_AFTER_BOOT0001 = EFI_OUTPUT.replace(
+    "BootOrder: 0004,0001,0005,0006,0000",
+    "BootOrder: 0001,0004,0005,0006,0000",
+)
+EFI_OUTPUT_AFTER_BOOT0006 = EFI_OUTPUT.replace(
+    "BootOrder: 0004,0001,0005,0006,0000",
+    "BootOrder: 0006,0004,0001,0005,0000",
 ).replace(
     "Boot0006  Windows Boot Manager",
     "Boot0006* Windows Boot Manager",
@@ -178,18 +178,103 @@ def test_os_entry_filtering():
     )
 
 
-def test_parse_efibootmgr_output():
+def _fake_resolve_partition(partition_guid):
+    return {
+        EFI_WINDOWS_GUID: "/dev/sda2",
+        EFI_LINUX_GUID: "/dev/sdb1",
+    }.get(partition_guid)
+
+
+def test_parse_efibootmgr_output(monkeypatch):
+    monkeypatch.setattr(
+        uefi_strategy, "_resolve_partition_device", _fake_resolve_partition
+    )
+
     entries = uefi_strategy._parse_efibootmgr_output(EFI_OUTPUT)
 
     assert [(entry["guid"], entry["name"]) for entry in entries] == [
         ("Boot0000", "Windows Boot Manager"),
-        ("Boot0001", "ubuntu"),
+        ("Boot0001", "Windows Boot Manager"),
+        ("Boot0004", "kali"),
+        ("Boot0006", "Windows Boot Manager"),
     ]
 
+    firmware_object, windows, _, stale = entries
+    assert firmware_object["disk"] == "Firmware object"
+    assert firmware_object["loader"] == ""
+    assert firmware_object["active"]
 
-def test_linux_uefi_selects_the_exact_duplicate_entry():
-    entries = uefi_strategy._parse_efibootmgr_output(EFI_DUPLICATES)
+    assert windows["disk"] == "/dev/sda2"
+    assert windows["loader"] == "\\EFI\\MICROSOFT\\BOOT\\BOOTMGFW.EFI"
+    assert windows["active"]
 
+    assert not stale["active"]
+    assert stale["disk"] == windows["disk"]
+    assert stale["loader"] == windows["loader"]
+
+
+def test_parse_efibootmgr_mbr_entry():
+    output = (
+        "BootOrder: 0003\n"
+        "Boot0003* Debian\tHD(1,MBR,0x12345678,0x800,0x100000)"
+        "/\\EFI\\DEBIAN\\GRUBX64.EFI\n"
+    )
+
+    entries = uefi_strategy._parse_efibootmgr_output(output)
+
+    assert len(entries) == 1
+    assert entries[0]["name"] == "Debian"
+    assert entries[0]["disk"].startswith("MBR:")
+    assert entries[0]["loader"] == "\\EFI\\DEBIAN\\GRUBX64.EFI"
+
+
+def test_parse_efibootmgr_output_without_device_paths():
+    # Older efibootmgr versions print only the labels.
+    output = (
+        "BootCurrent: 0001\n"
+        "BootOrder: 0001,0002\n"
+        "Boot0001* Ubuntu\n"
+        "Boot0002* Windows Boot Manager\n"
+    )
+
+    entries = uefi_strategy._parse_efibootmgr_output(output)
+
+    assert [(entry["guid"], entry["name"]) for entry in entries] == [
+        ("Boot0001", "Ubuntu"),
+        ("Boot0002", "Windows Boot Manager"),
+    ]
+    assert all(entry["disk"] == "EFI" for entry in entries)
+    assert all(entry["loader"] == "" for entry in entries)
+
+
+def test_select_linux_uefi_entry_generic_labels(monkeypatch):
+    monkeypatch.setattr(
+        uefi_strategy, "_resolve_partition_device", _fake_resolve_partition
+    )
+    output = (
+        "BootOrder: 0002,0003\n"
+        "Boot0002* Fedora Linux\tHD(1,GPT,{0},0x800,0x100000)"
+        "/\\EFI\\FEDORA\\SHIMX64.EFI\n"
+        "Boot0003* Arch Linux\tHD(1,GPT,{1},0x800,0x100000)"
+        "/\\EFI\\ARCH\\GRUBX64.EFI\n"
+    ).format(EFI_WINDOWS_GUID, EFI_LINUX_GUID)
+    entries = uefi_strategy._parse_efibootmgr_entries(output)
+
+    assert uefi_strategy._select_linux_uefi_entry(
+        entries, "fedora"
+    )["guid"] == "Boot0002"
+    assert uefi_strategy._select_linux_uefi_entry(
+        entries, "arch", "Boot0003"
+    )["guid"] == "Boot0003"
+
+
+def test_select_linux_uefi_entry_by_exact_id(monkeypatch):
+    monkeypatch.setattr(
+        uefi_strategy, "_resolve_partition_device", _fake_resolve_partition
+    )
+    entries = uefi_strategy._parse_efibootmgr_entries(EFI_OUTPUT)
+
+    # Exact IDs must be honored even though the labels are identical.
     assert uefi_strategy._select_linux_uefi_entry(
         entries, "Windows Boot Manager", "Boot0001"
     )["guid"] == "Boot0001"
@@ -197,16 +282,43 @@ def test_linux_uefi_selects_the_exact_duplicate_entry():
         entries, "Windows Boot Manager", "Boot0006"
     )["guid"] == "Boot0006"
 
+    # A bare name must not select the broken VenHw entry.
+    assert uefi_strategy._select_linux_uefi_entry(
+        entries, "Windows Boot Manager"
+    )["guid"] == "Boot0001"
 
-def test_linux_uefi_switch_uses_selected_entry(monkeypatch):
+
+def test_linux_uefi_switch_uses_selected_boot_entry(monkeypatch):
     calls = []
 
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
+        if cmd == ["efibootmgr", "-v"]:
+            return _Result(EFI_OUTPUT)
         if cmd == ["efibootmgr"]:
-            if calls.count(["efibootmgr"]) == 1:
-                return _Result(EFI_DUPLICATES)
-            return _Result(EFI_DUPLICATES_AFTER_BOOT0006)
+            return _Result(EFI_OUTPUT_AFTER_BOOT0001)
+        return _Result("")
+
+    monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
+    monkeypatch.setattr(uefi_strategy.os, "geteuid", lambda: 0)
+
+    assert uefi_strategy._switch_linux_uefi(
+        "Windows Boot Manager", reboot=False, entry_id="Boot0001"
+    )
+    assert ["efibootmgr", "-o", "0001,0004,0005,0006,0000"] in calls
+
+
+def test_linux_uefi_switch_activates_inactive_entry(monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd == ["efibootmgr", "-v"]:
+            return _Result(EFI_OUTPUT)
+        if cmd == ["efibootmgr", "-b", "0006", "-a"]:
+            return _Result("")
+        if cmd == ["efibootmgr"]:
+            return _Result(EFI_OUTPUT_AFTER_BOOT0006)
         return _Result("")
 
     monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
@@ -216,13 +328,15 @@ def test_linux_uefi_switch_uses_selected_entry(monkeypatch):
         "Windows Boot Manager", reboot=False, entry_id="Boot0006"
     )
     assert ["efibootmgr", "-b", "0006", "-a"] in calls
-    assert ["efibootmgr", "-o", "0006,0004,0001,0000"] in calls
+    assert ["efibootmgr", "-o", "0006,0004,0001,0005,0000"] in calls
 
 
 def test_linux_uefi_switch_rejects_unapplied_order(monkeypatch):
     def fake_run(cmd, **kwargs):
+        if cmd == ["efibootmgr", "-v"]:
+            return _Result(EFI_OUTPUT)
         if cmd == ["efibootmgr"]:
-            return _Result(EFI_DUPLICATES)
+            return _Result(EFI_OUTPUT)
         return _Result("")
 
     monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)

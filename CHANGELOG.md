@@ -5,6 +5,14 @@ All notable changes to FlipBoot will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0-alpha] - 2026-12-03
+
+### Added
+- Linux boot entries now show their disk/partition, active status, and EFI loader path so duplicate labels can be told apart
+- A warning is shown when multiple boot entries share the same label
+- Linux UEFI parsing supports GPT and MBR partition paths plus older `efibootmgr` output without device paths
+- `--target Boot####` selects an exact Linux firmware entry
+
 ## [0.1.7-alpha] - 2026-12-03
 
 ### Fixed

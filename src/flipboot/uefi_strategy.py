@@ -28,6 +28,14 @@ _SKIP_NAMES = [
 # be kept visible.
 _IDENTIFIER_RE = re.compile(r"(?:identifier|identificador)\s+(\{[a-zA-Z0-9-]+\})", re.IGNORECASE)
 
+# efibootmgr output.  Recent versions include the device path after a tab and
+# older versions only print the label; both forms are accepted.
+_EFI_BOOT_ENTRY_RE = re.compile(r"^Boot([0-9A-Fa-f]+)(\*?)\s+(.+)$")
+_EFI_BOOT_ORDER_RE = re.compile(r"^BootOrder:\s*([0-9A-Fa-f,]+)", re.IGNORECASE | re.MULTILINE)
+_EFI_PARTITION_RE = re.compile(r"HD\(\d+,(GPT|MBR),([0-9A-Fa-fxX-]+)", re.IGNORECASE)
+_EFI_FILE_RE = re.compile(r"/File\(([^)]*)\)", re.IGNORECASE)
+_EFI_LOADER_RE = re.compile(r"/((?:\\[^\\]+)+?\.efi)", re.IGNORECASE)
+
 
 def _normalize_boot_id(value: str):
     """Return a canonical Boot#### ID, or None if value is not one."""
@@ -37,6 +45,99 @@ def _normalize_boot_id(value: str):
     if not match:
         return None
     return f"Boot{match.group(1).upper()}"
+
+
+def _resolve_partition_device(partition_guid: str) -> str:
+    """Resolve a GPT partition GUID to its Linux device node when possible."""
+    if not partition_guid:
+        return ""
+    link = os.path.join("/dev/disk/by-partuuid", partition_guid.lower())
+    try:
+        if os.path.exists(link):
+            return os.path.realpath(link)
+    except OSError:
+        pass
+    return ""
+
+
+def _extract_efi_loader(device_path: str) -> str:
+    """Extract the EFI application path from an efibootmgr device path."""
+    if not device_path:
+        return ""
+    match = _EFI_FILE_RE.search(device_path)
+    if match:
+        return match.group(1).replace("/", "\\")
+    match = _EFI_LOADER_RE.search(device_path)
+    if match:
+        return match.group(1)
+    return ""
+
+
+def _describe_efi_path(device_path: str):
+    """Return (disk, loader) for a device path shown by efibootmgr."""
+    device_path = (device_path or "").strip()
+    loader = _extract_efi_loader(device_path)
+
+    partition = _EFI_PARTITION_RE.search(device_path)
+    if partition:
+        scheme = partition.group(1).upper()
+        guid = partition.group(2).lower()
+        disk = _resolve_partition_device(guid) or f"{scheme}:{guid[:8]}"
+        return disk, loader
+
+    if device_path.upper().startswith("HD("):
+        # Unusual disk path (for example a vendor-specific signature) that is
+        # still a disk partition even when it cannot be resolved to /dev.
+        return "Disk partition", loader
+
+    if loader:
+        return "EFI", loader
+
+    if device_path:
+        # VenHw entries hold vendor data (for example a Windows BCD object)
+        # instead of pointing at an EFI application on a disk.
+        return "Firmware object", loader
+
+    return "EFI", loader
+
+
+def _parse_efibootmgr_entries(output: str) -> list:
+    """Parse every Boot#### record, including inactive and generic entries."""
+    entries = []
+    for line in output.splitlines():
+        match = _EFI_BOOT_ENTRY_RE.match(line.strip())
+        if not match:
+            continue
+
+        boot_num = match.group(1).upper().zfill(4)
+        active = match.group(2) == "*"
+        payload = match.group(3)
+        label, _, device_path = payload.partition("\t")
+        name = _clean_os_name(label)
+        if not name:
+            continue
+
+        disk, loader = _describe_efi_path(device_path)
+        entries.append({
+            "name": name,
+            "guid": f"Boot{boot_num}",
+            "disk": disk,
+            "loader": loader,
+            "active": active,
+            "raw": line,
+            "type": "efi",
+        })
+    return entries
+
+
+def _parse_efibootmgr_output(output: str) -> list:
+    """Parse efibootmgr output, keeping only real OS entries."""
+    entries = []
+    for entry in _parse_efibootmgr_entries(output):
+        if not _is_real_os_entry(entry["name"], entry["guid"], entry["raw"]):
+            continue
+        entries.append(entry)
+    return entries
 
 
 def _parse_bcd_blocks(output: str) -> list:
@@ -205,32 +306,6 @@ def _clean_os_name(name: str) -> str:
     return name
 
 
-def _parse_efibootmgr_output(output: str) -> list:
-    """Parse efibootmgr output, keeping only the entry label."""
-    entries = []
-    for line in output.splitlines():
-        match = re.match(r"Boot([0-9A-Fa-f]+)(\*?)\s+(.+)", line)
-        if not match:
-            continue
-
-        num = match.group(1).upper().zfill(4)
-        active = match.group(2) == "*"
-        # efibootmgr separates the label from the device path with a tab.
-        name = match.group(3).split("\t", 1)[0].strip()
-        if not _is_real_os_entry(name, f"Boot{num}", line):
-            continue
-
-        entries.append({
-            "name": _clean_os_name(name),
-            "guid": f"Boot{num}",
-            "disk": "EFI",
-            "active": active,
-            "raw": line,
-            "type": "efi",
-        })
-    return entries
-
-
 def list_boot_entries_uefi() -> list:
     """List all UEFI boot entries. Returns list of dicts with name, guid, disk."""
     system = platform.system().lower()
@@ -330,7 +405,7 @@ def list_boot_entries_uefi() -> list:
     elif system == "linux":
         try:
             result = subprocess.run(
-                ["efibootmgr"],
+                ["efibootmgr", "-v"],
                 capture_output=True, text=True, timeout=30,
             )
             if result.stdout:
@@ -583,8 +658,24 @@ def _switch_windows_to_windows(target: str, reboot: bool) -> bool:
     return True
 
 
+def _matching_linux_uefi_entries(entries: list, target: str) -> list:
+    """Return entries whose label matches target, ignoring case/spacing."""
+    target_normalized = " ".join((target or "").lower().split())
+    if not target_normalized:
+        return []
+    return [
+        entry for entry in entries
+        if target_normalized in entry["name"].lower()
+    ]
+
+
 def _select_linux_uefi_entry(entries: list, target: str, entry_id: str = None):
-    """Select the exact menu entry, falling back to a name match."""
+    """Pick the exact entry selected in the menu, or a safe name match.
+
+    Duplicate labels are common in firmware (for example three identical
+    "Windows Boot Manager" entries).  Matching by name alone selects the
+    first one, which may be stale, so the menu passes the exact Boot#### ID.
+    """
     exact = _normalize_boot_id(entry_id) or _normalize_boot_id(target)
     if exact:
         for entry in entries:
@@ -592,13 +683,36 @@ def _select_linux_uefi_entry(entries: list, target: str, entry_id: str = None):
                 return entry
         return None
 
-    target_normalized = " ".join((target or "").lower().split())
-    if not target_normalized:
-        return None
-    for entry in entries:
-        if target_normalized in entry["name"].lower():
-            return entry
+    matches = _matching_linux_uefi_entries(entries, target)
+    if len(matches) == 1:
+        return matches[0]
+
+    if len(matches) > 1:
+        # Prefer the only active entry that points at a real EFI loader.
+        preferred = [
+            entry for entry in matches
+            if entry.get("active") and entry.get("loader")
+        ]
+        if len(preferred) == 1:
+            return preferred[0]
+
+        # Otherwise prefer the only active entry.
+        active = [entry for entry in matches if entry.get("active")]
+        if len(active) == 1:
+            return active[0]
+
     return None
+
+
+def _format_linux_uefi_choice(entry: dict) -> str:
+    """Format one efibootmgr entry with the details needed to identify it."""
+    status = "active" if entry.get("active") else "inactive"
+    details = "{0}, {1}".format(entry.get("disk") or "EFI", status)
+    if entry.get("loader"):
+        details += ", " + entry["loader"]
+    elif entry.get("disk") == "Firmware object":
+        details += ", no EFI loader path"
+    return "{0} : {1} ({2})".format(entry["guid"], entry["name"], details)
 
 
 def _run_efibootmgr_write(args: list):
@@ -622,7 +736,7 @@ def _read_linux_boot_order():
     if result.returncode != 0 or not result.stdout:
         return None
 
-    match = re.search(r"BootOrder:\s*([0-9A-Fa-f,]+)", result.stdout)
+    match = _EFI_BOOT_ORDER_RE.search(result.stdout)
     if not match:
         return None
     return [item.upper().zfill(4) for item in match.group(1).split(",") if item]
@@ -634,7 +748,7 @@ def _switch_linux_uefi(target: str, reboot: bool, entry_id: str = None) -> bool:
 
     try:
         result = subprocess.run(
-            ["efibootmgr"],
+            ["efibootmgr", "-v"],
             capture_output=True, text=True, timeout=30,
         )
     except FileNotFoundError:
@@ -649,19 +763,33 @@ def _switch_linux_uefi(target: str, reboot: bool, entry_id: str = None) -> bool:
         return False
 
     output = result.stdout
-    entries = _parse_efibootmgr_output(output)
+    entries = _parse_efibootmgr_entries(output)
     selected = _select_linux_uefi_entry(entries, target, entry_id)
 
     if not selected:
-        print(f"  ERROR: No boot entry matching '{target}' found.")
-        print("  Available entries:")
-        for entry in entries:
-            print(f"    - {entry['guid']} : {entry['name']}")
+        matches = _matching_linux_uefi_entries(entries, target)
+        if len(matches) > 1:
+            print(f"  ERROR: {len(matches)} boot entries match '{target}'.")
+            print("  They have the same label; select one by its Boot#### ID:")
+            candidates = matches
+        else:
+            print(f"  ERROR: No boot entry matching '{target}' found.")
+            print("  Available entries:")
+            candidates = entries
+        for entry in candidates:
+            print(f"    - {_format_linux_uefi_choice(entry)}")
         return False
 
     boot_num = selected["guid"][4:]
-    matched_name = selected["name"]
-    print(f"  Found entry: {matched_name} (Boot{boot_num})")
+    print(f"  Found entry: {selected['name']} ({selected['guid']})")
+    print("    Disk: {0} ({1})".format(
+        selected.get("disk") or "EFI",
+        "active" if selected.get("active") else "inactive",
+    ))
+    if selected.get("loader"):
+        print(f"    Loader: {selected['loader']}")
+    elif selected.get("disk") == "Firmware object":
+        print("    WARNING: This entry has no EFI loader path and may not boot.")
 
     if not selected.get("active"):
         # An inactive entry is skipped by the firmware even when it is first in
@@ -677,7 +805,7 @@ def _switch_linux_uefi(target: str, reboot: bool, entry_id: str = None) -> bool:
                   f"{activate.stderr or activate.stdout}")
             return False
 
-    order_match = re.search(r"BootOrder:\s*([0-9A-Fa-f,]+)", output)
+    order_match = _EFI_BOOT_ORDER_RE.search(output)
     if not order_match:
         print("  ERROR: Could not parse BootOrder.")
         return False

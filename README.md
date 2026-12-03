@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![FlipBoot Banner](https://img.shields.io/badge/FlipBoot-v0.1.7--alpha-blue?style=for-the-badge)
+![FlipBoot Banner](https://img.shields.io/badge/FlipBoot-v0.2.0--alpha-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-green?style=for-the-badge)
 ![Python](https://img.shields.io/badge/Python-3.8%2B-yellow?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-orange?style=for-the-badge)
@@ -212,7 +212,7 @@ python src/flipboot/security.py --verify
   |           |_|   |_|_| .__/|____/ \___/ \___/ \__|            |
   |                     |_|                                      |
   |                                                              |
-  |        FlipBoot - Cross-OS Boot Switcher v0.1.7-alpha        |
+  |        FlipBoot - Cross-OS Boot Switcher v0.2.0-alpha        |
   |           UEFI & Legacy BIOS | Windows/Linux/macOS           |
   +==============================================================+
 ```
@@ -344,6 +344,16 @@ python src/flipboot/security.py --hashes
 - Use `--list` to see available entries
 - Try a different target name
 - Ensure the OS is properly installed
+
+#### Linux lists several identical "Windows Boot Manager" entries
+- Firmware often keeps duplicate, stale, or inactive entries with the same label
+- Each row shows its `Boot####` ID, the partition, and the EFI loader path
+- Choose the **active** entry that points to the Windows EFI partition and to
+  `\EFI\Microsoft\Boot\bootmgfw.efi`
+- Entries shown as `Firmware object` with `no EFI loader path` are vendor
+  objects (for example Windows BCD pointers), not bootable disk loaders
+- To select an exact entry from the command line, use the ID shown in the list:
+  `python src/flipboot/main.py --target Boot0003`
 
 #### "Permission denied"
 - Run with Administrator/root privileges

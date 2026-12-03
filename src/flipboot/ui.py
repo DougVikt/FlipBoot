@@ -6,7 +6,7 @@ import sys
 try:
     from . import __version__
 except ImportError:
-    __version__ = "0.1.7-alpha"
+    __version__ = "0.2.0-alpha"
 
 
 # Only emit ANSI escapes when the output is an interactive terminal.
@@ -136,7 +136,7 @@ def print_info(message: str):
     print(Colors.CYAN + f"  [i] {message}" + Colors.RESET)
 
 
-def print_entry(index: int, name: str, guid: str, disk: str = ""):
+def print_entry(index: int, name: str, guid: str, disk: str = "", detail: str = ""):
     """Print a boot entry in a formatted way."""
     name_color = Colors.WHITE
     if "kali" in name.lower() or "linux" in name.lower() or "ubuntu" in name.lower():
@@ -146,6 +146,8 @@ def print_entry(index: int, name: str, guid: str, disk: str = ""):
 
     display_name = name if len(name) <= 35 else name[:32] + "..."
     print(f"  {Colors.BOLD}{index:2d}.{Colors.RESET} {name_color}{display_name:<35}{Colors.RESET} {Colors.DIM}[{guid}]{Colors.RESET}  {Colors.YELLOW}{disk}{Colors.RESET}")
+    if detail:
+        print(f"      {Colors.DIM}{detail}{Colors.RESET}")
 
 
 def print_progress(current: int, total: int, label: str = ""):

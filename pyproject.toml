@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flipboot"
-version = "0.1.7-alpha"
+version = "0.2.0-alpha"
 description = "Cross-platform, cross-OS boot switcher for UEFI and Legacy BIOS"
 readme = "README.md"
 license = {text = "MIT"}
