@@ -715,10 +715,20 @@ def _format_linux_uefi_choice(entry: dict) -> str:
     return "{0} : {1} ({2})".format(entry["guid"], entry["name"], details)
 
 
+def _is_root() -> bool:
+    """Return True when the current user is root.
+
+    ``os.geteuid`` only exists on Unix, so Windows (where the tests also run)
+    must get a safe answer instead of an AttributeError.
+    """
+    geteuid = getattr(os, "geteuid", None)
+    return bool(geteuid) and geteuid() == 0
+
+
 def _run_efibootmgr_write(args: list):
     """Run a write operation through efibootmgr, elevating if needed."""
     cmd = ["efibootmgr"] + list(args)
-    if os.geteuid() != 0:
+    if not _is_root():
         cmd = ["sudo"] + cmd
     return subprocess.run(cmd, capture_output=True, text=True, timeout=30)
 
@@ -844,7 +854,7 @@ def _switch_linux_uefi(target: str, reboot: bool, entry_id: str = None) -> bool:
         print("  Rebooting in 5 seconds... (close window to cancel)")
         time.sleep(5)
         try:
-            reboot_cmd = ["reboot"] if os.geteuid() == 0 else ["sudo", "reboot"]
+            reboot_cmd = ["reboot"] if _is_root() else ["sudo", "reboot"]
             subprocess.run(reboot_cmd, check=False)
         except Exception as e:
             print(f"  ERROR: Failed to reboot: {e}")

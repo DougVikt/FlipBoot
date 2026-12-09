@@ -6,7 +6,7 @@ import sys
 try:
     from . import __version__
 except ImportError:
-    __version__ = "0.2.0-alpha"
+    __version__ = "0.2.1-alpha"
 
 
 # Only emit ANSI escapes when the output is an interactive terminal.

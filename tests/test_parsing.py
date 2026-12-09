@@ -288,6 +288,12 @@ def test_select_linux_uefi_entry_by_exact_id(monkeypatch):
     )["guid"] == "Boot0001"
 
 
+def test_is_root_without_geteuid(monkeypatch):
+    # Windows has no os.geteuid; the helper must not raise there.
+    monkeypatch.delattr(uefi_strategy.os, "geteuid", raising=False)
+    assert uefi_strategy._is_root() is False
+
+
 def test_linux_uefi_switch_uses_selected_boot_entry(monkeypatch):
     calls = []
 
@@ -300,7 +306,7 @@ def test_linux_uefi_switch_uses_selected_boot_entry(monkeypatch):
         return _Result("")
 
     monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
-    monkeypatch.setattr(uefi_strategy.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(uefi_strategy, "_is_root", lambda: True)
 
     assert uefi_strategy._switch_linux_uefi(
         "Windows Boot Manager", reboot=False, entry_id="Boot0001"
@@ -322,7 +328,7 @@ def test_linux_uefi_switch_activates_inactive_entry(monkeypatch):
         return _Result("")
 
     monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
-    monkeypatch.setattr(uefi_strategy.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(uefi_strategy, "_is_root", lambda: True)
 
     assert uefi_strategy._switch_linux_uefi(
         "Windows Boot Manager", reboot=False, entry_id="Boot0006"
@@ -340,7 +346,7 @@ def test_linux_uefi_switch_rejects_unapplied_order(monkeypatch):
         return _Result("")
 
     monkeypatch.setattr(uefi_strategy.subprocess, "run", fake_run)
-    monkeypatch.setattr(uefi_strategy.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(uefi_strategy, "_is_root", lambda: True)
 
     assert not uefi_strategy._switch_linux_uefi(
         "Windows Boot Manager", reboot=False, entry_id="Boot0001"
