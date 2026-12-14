@@ -35,14 +35,31 @@ FlipBoot is a powerful, user-friendly command-line tool designed to simplify the
 
 ### Core Features
 - **Automatic Boot Mode Detection** - Detects UEFI vs Legacy BIOS automatically
-- **Cross-OS Switching** - Switch between Windows and Linux installations (Linux-to-Linux, Windows-to-Windows, Linux-to-Windows)
+- **Cross-OS and Same-OS Switching** - See the main scenarios below
 - **Same or Separate HDDs** - Works regardless of disk layout
 - **Numbered Menu** - Choose an OS by typing a single number
 - **Practical Terminal UI** - Clear banners, status lines, and a numbered OS menu
 
+### Main swap scenarios
+
+```text
+Linux   -> Windows
+Windows -> Linux
+macOS   -> Windows   (manual guidance)
+macOS   -> Linux     (manual guidance)
+```
+
+On macOS, FlipBoot detects the firmware and guides you through the Startup
+Manager; it does not change the boot order automatically. Same-OS swaps such as
+Linux-to-Linux and Windows-to-Windows are also supported; the platform-specific
+sections below explain how each one works.
+
 ### UEFI Support
 - **Windows**: Uses `bcdedit` to change the `{fwbootmgr}` firmware boot order
 - **Linux**: Uses `efibootmgr` for UEFI boot entry management
+- **Linux entry identification**: Shows the `Boot####` ID, disk/partition, active state, and EFI loader path so duplicate labels can be distinguished
+- **Exact entry selection**: Switches to the chosen `Boot####` instead of the first label match, and warns when labels are duplicated
+- **Firmware safety**: Activates explicitly selected inactive entries, supports GPT and MBR paths, and verifies the resulting `BootOrder`
 - **Windows-to-Windows**: Uses BCD store for switching between Windows versions
 - **Auto-tool detection**: Checks and installs missing tools automatically
 
@@ -56,7 +73,7 @@ FlipBoot is a powerful, user-friendly command-line tool designed to simplify the
 - **Guidance**: Automatic boot switching is not supported; use the macOS Startup Manager (hold Option)
 
 ### Security Features
-- **File Integrity Verification** - SHA256 hash checks on every run
+- **File Integrity Verification** - SHA256 checks of the core modules when running from source
 - **Modification Detection** - Alerts if project files were changed
 - **HTTPS Enforcement** - All downloads use secure HTTPS connections
 - **Trusted URL Whitelist** - Downloads verified against known sources
@@ -144,7 +161,7 @@ python src/flipboot/main.py --target kali
 
 | Option | Short | Description |
 |--------|-------|-------------|
-| `--target` | `-t` | Text to match boot entry (e.g., kali, ubuntu, "Windows 11") |
+| `--target` | `-t` | Text to match a boot entry, or an exact Linux ID (e.g., kali, ubuntu, "Windows 11", `Boot0003`) |
 | `--reboot` | `-r` | Reboot immediately after switching |
 | `--list` | `-l` | List all available boot entries and exit |
 | `--windows-to-windows` | | Switch between Windows installations |
@@ -219,9 +236,12 @@ python src/flipboot/security.py --verify
 
 ### Boot Entries Menu
 ```
-   1. kali                               [{kali-guid}]  Firmware
-   2. Windows 11                         [{current}]  BCD store
-   3. Ubuntu                             [{ubuntu-guid}]  Firmware
+   1. kali                                [Boot0002]  /dev/sda2
+      active | \EFI\KALI\GRUBX64.EFI
+   2. Windows Boot Manager                [Boot0003]  /dev/sdb1
+      active | \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI
+   3. Windows Boot Manager                [Boot0004]  /dev/sdb1
+      inactive | \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI
 ```
 
 ### Success Output
@@ -247,7 +267,7 @@ FlipBoot/
 │   ├── uefi_strategy.py     # UEFI boot switching (bcdedit/efibootmgr)
 │   └── legacy_strategy.py   # Legacy BIOS boot switching (GRUB/BCD)
 ├── tests/                   # Regression tests
-├── docs/                    # Build and usage documentation
+├── docs/                    # Build documentation
 ├── build.py                 # PyInstaller/Nuitka build script
 ├── flipboot_entry.py        # PyInstaller entry point
 ├── flipboot.spec            # Optional PyInstaller spec
@@ -307,15 +327,15 @@ FlipBoot/
 FlipBoot includes comprehensive security features:
 
 ### Integrity Verification
-- SHA256 hash verification of all project files
-- Modification detection since last run
-- User confirmation if integrity check fails
+- SHA256 verification of the core modules when running from source
+- Modification detection since the previous run
+- A warning when files change; `--strict` aborts instead of continuing
 
 ### Safe Operations
 - HTTPS enforcement for all downloads
 - Trusted URL whitelist for external tools
 - Admin privilege verification before operations
-- User confirmation before package installation
+- Automatic installation of missing Linux tools, with the install command shown before execution
 
 ### Security Commands
 ```bash
